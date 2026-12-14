@@ -84,7 +84,6 @@ The three input files are committed in `data/`, so a fresh clone runs as is.
 
 ```bash
 git clone https://github.com/ashwin8332/Digi && cd Digi
-pip install -r requirements.txt   # nothing to install: standard library only
 
 python -m noc.pipeline        # stream 279k rows through 4 workers, print A1–A5
 python -m noc.serve           # console on http://127.0.0.1:8000
