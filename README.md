@@ -1,4 +1,4 @@
-RECEIPT: <paste the receipt from the assessment page here>
+DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjoxNzk3MjI2NzIyOTM2LCJhIjp7fSwidCI6e30sImNyIjpudWxsLCJnIjoyOTc1Mjc3fQ.1h2i0ka
 
 <p align="center">
   <img src="docs/assets/logo.svg" alt="NOC Shift handover" width="520">
@@ -95,7 +95,7 @@ and `data/maintenance.csv`, or point at them with `--data <folder>`.
 <table>
 <tr>
 <td width="50%"><img src="docs/assets/incidents.png" alt="Incident table with Last night, Unplanned, Planned and All filters"><br><b>What broke</b>: every incident with start time in UTC and IST, duration, the cells that went down, planned or unplanned, and the ticket.</td>
-<td width="50%"><img src="docs/assets/heatmap.png" alt="Heatmap of 480 cells by 576 five-minute intervals"><br><b>All 480 cells over 48 hours</b>: one pixel per cell per 5 minutes. Red = down, yellow = partly up, grey = missing row, dark = decommissioned, pink box = sleeping suspect.</td>
+<td width="50%"><img src="docs/assets/map-status.png" alt="Heatmap of 480 cells by 576 five-minute intervals"><br><b>All 480 cells over 48 hours</b>: one pixel per cell per 5 minutes. Red = down, yellow = partly up, grey = missing row, dark = decommissioned, pink box = sleeping suspect.</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/sleeping.png" alt="Sleeping-cell suspect cards with day 1 versus day 2 hourly traffic"><br><b>Sleeping-cell suspects</b>: hourly traffic on day 1 (grey) vs day 2 (pink), the asleep window shaded, availability and users as evidence.</td>
@@ -105,6 +105,26 @@ and `data/maintenance.csv`, or point at them with `--data <folder>`.
 <td colspan="2"><img src="docs/assets/windows.png" alt="Maintenance windows and pipeline statistics"><br><b>Maintenance windows and pipeline</b>: which approved windows actually saw an outage (approved does not mean the work happened), and the stream's own health: duplicates, late rows, counter restarts, malformed rows, throughput and active rule settings.</td>
 </tr>
 </table>
+
+### The map in three modes: Status · Traffic · PRB %
+
+Section **03** of the console draws every cell (rows, grouped by cluster) for
+every 5-minute interval (columns). The three buttons recolour the same grid.
+Red (down), grey (missing) and dark (decommissioned) keep their colour in every
+mode, so an outage always looks the same. Open a mode directly with
+`/#metric=status`, `/#metric=traffic` or `/#metric=prb`.
+
+**Status**: is each cell up? Light green = up (300 s), yellow = partly up, red = down, grey = missing row, dark = decommissioned. The red dashes are the incidents; the pink boxes are the sleeping suspects, which look perfectly healthy here.
+
+<p align="center"><img src="docs/assets/map-status.png" width="1000" alt="Map in Status mode: almost all green, with red outage bars and pink boxes around sleeping suspects that look healthy"></p>
+
+**Traffic**: how much each cell carried, scaled to that cell's own busy level (its 95th percentile). The daily rhythm is obvious: dark in the afternoon, pale at night. Inside the pink boxes the cells go white in the middle of the day: **available, but carrying nothing**. The thin pale lines in CL-05/CL-06 at 06:00–09:00 on *both* days are cells that are quiet every day, so they are correctly not flagged.
+
+<p align="center"><img src="docs/assets/map-traffic.png" width="1000" alt="Map in Traffic mode: daily rhythm visible, sleeping cells appear as white gaps inside pink boxes during busy hours"></p>
+
+**PRB %**: how full each cell is, 0–100 % (CHARLIE scaled ×100, see the dictionary fix). The afternoon peak goes dark across the whole network; sleeping cells drop to 0 % while their neighbours are busy.
+
+<p align="center"><img src="docs/assets/map-prb.png" width="1000" alt="Map in PRB mode: utilisation 0 to 100 percent, afternoon peak dark, sleeping cells at zero"></p>
 
 ## Answers
 
