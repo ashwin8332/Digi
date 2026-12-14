@@ -146,7 +146,16 @@ function renderNet() {
 
 // ------------------------------------------------------------------ incidents
 function renderIncidents() {
-  const rows = state.incidents.filter((i) => state.filter === "all" || (state.filter === "planned") === i.planned);
+  // "Last night" for the morning shift in India: 18:00 IST on 8 Dec (slot 438,
+  // 12:30 UTC) until the feed ends at 05:30 IST on 9 Dec.
+  const NIGHT_START = 288 + (12 * 60 + 30) / 5;
+  const keep = {
+    all: () => true,
+    planned: (i) => i.planned,
+    unplanned: (i) => !i.planned,
+    night: (i) => i.end_idx > NIGHT_START,
+  }[state.filter];
+  const rows = state.incidents.filter(keep);
   $("#incTable tbody").innerHTML = rows.length ? rows.map((i) => `
     <tr data-inc="${esc(i.id)}" tabindex="0" class="${state.selected === i.id ? "is-sel" : ""}">
       <td class="mono"><b>${esc(i.id)}</b></td>
