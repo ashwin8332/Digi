@@ -7,10 +7,11 @@ Per cell the worker keeps only a small buffer of *pending* intervals (at most
 ~2 hours' worth, because of R2). When the reader's watermark passes an interval,
 the interval can no longer change, so it is *finalised*: duplicates are already
 resolved (R1), traffic is computed from the running counter in time order (R3),
-PRB is normalised (R7) and the reading is written into a fixed 576-slot timeline.
+raw PRB is stored (R7 scaling happens once the vendor units are known) and the reading is written into a fixed 576-slot timeline.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 MISSING = -1
@@ -35,7 +36,7 @@ class Reading:
 @dataclass
 class CellState:
     n: int
-    prb_scale: float
+    vendor: str
     decom_idx: int | None
     pending: dict[int, Reading] = field(default_factory=dict)
     last_bytes: int | None = None
@@ -66,7 +67,7 @@ class Stats:
     malformed: int = 0               # wrong field count, non-numeric or out-of-range values
     clean: int = 0                  # A1
     traffic_bytes: int = 0           # A2
-    prb_sum: float = 0.0             # A4
+    prb_sum: float = 0.0             # A4, filled in by the pipeline once units are known
     prb_n: int = 0
     resets: int = 0
 
@@ -74,8 +75,8 @@ class Stats:
 class CellProcessor:
     """Pure, process-agnostic logic. The worker loop below just feeds it."""
 
-    def __init__(self, cell_meta: dict[str, tuple[float, int | None]], n_intervals: int,
-                 feed_start_epoch: int, interval_sec: int) -> None:
+    def __init__(self, cell_meta: dict[str, tuple[str, int | None]], n_intervals: int,
+                 feed_start_epoch: int, interval_sec: int, track_down_at: int | None = None) -> None:
         self.n = n_intervals
         self.start = feed_start_epoch
         self.step = interval_sec
@@ -84,6 +85,12 @@ class CellProcessor:
         self.stats = Stats()
         self.final_upto = -1  # every interval <= this is final for all cells here
         self._ts_cache: dict[str, int] = {}
+        # Raw PRB per vendor: [sum, count, max]. The max tells a 0-1 ratio vendor apart.
+        self.prb_vendor: dict[str, list[float]] = {}
+        # Live mode only: what changed since the last progress message.
+        self.track_down_at = track_down_at
+        self.d_traffic: dict[int, int] = {}
+        self.d_down: list[tuple[str, int]] = []
 
     # -- parsing -----------------------------------------------------------
     def ts_index(self, ts: str) -> int:
@@ -192,10 +199,19 @@ class CellProcessor:
         s.traffic_bytes += vol
 
         if r.prb is not None:                        # R7: empty values left out
-            p = r.prb * st.prb_scale
-            st.prb[idx] = p
-            s.prb_sum += p
+            st.prb[idx] = r.prb
             s.prb_n += 1
+            v = self.prb_vendor.get(st.vendor)
+            if v is None:
+                v = self.prb_vendor[st.vendor] = [0.0, 0, r.prb]
+            v[0] += r.prb
+            v[1] += 1
+            if r.prb > v[2]:
+                v[2] = r.prb
+        if self.track_down_at is not None:
+            self.d_traffic[idx] = self.d_traffic.get(idx, 0) + vol
+            if r.avail <= self.track_down_at:
+                self.d_down.append((r.cell, idx))
         st.avail[idx] = r.avail
         st.users[idx] = r.users
         st.drops[idx] = r.drops
@@ -205,6 +221,7 @@ class CellProcessor:
         self.advance(self.n)  # end of stream: everything left is final
         return {
             "stats": self.stats.__dict__,
+            "prb_vendor": self.prb_vendor,
             "cells": {
                 cid: {"avail": st.avail, "traffic": st.traffic, "prb": st.prb,
                       "users": st.users, "drops": st.drops, "attempts": st.attempts}
@@ -213,9 +230,27 @@ class CellProcessor:
         }
 
 
-def worker_main(in_q, out_q, cell_meta, n_intervals, feed_start_epoch, interval_sec) -> None:
-    """Process entry point. Messages: (watermark_idx, [lines]) or None to stop."""
-    proc = CellProcessor(cell_meta, n_intervals, feed_start_epoch, interval_sec)
+    def take_progress(self) -> dict:
+        """Live mode: counters so far plus what was finalised since the last call."""
+        msg = {"stats": dict(self.stats.__dict__), "final_upto": self.final_upto,
+               "traffic": self.d_traffic, "down": self.d_down}
+        self.d_traffic, self.d_down = {}, []
+        return msg
+
+
+PROGRESS_EVERY_SEC = 0.25
+
+
+def worker_main(in_q, out_q, cell_meta, n_intervals, feed_start_epoch, interval_sec,
+                wid: int = 0, live_down_at: int | None = None) -> None:
+    """Process entry point. Messages in: (watermark_idx, [lines]) or None to stop.
+
+    Messages out: ("result", wid, result) once at the end and, in live mode only,
+    ("progress", wid, snapshot) about four times a second.
+    """
+    proc = CellProcessor(cell_meta, n_intervals, feed_start_epoch, interval_sec, live_down_at)
+    live = live_down_at is not None
+    last = time.monotonic()
     while True:
         msg = in_q.get()
         if msg is None:
@@ -224,4 +259,10 @@ def worker_main(in_q, out_q, cell_meta, n_intervals, feed_start_epoch, interval_
         for line in lines:
             proc.add_line(line)
         proc.advance(watermark)
-    out_q.put(proc.result())
+        if live and time.monotonic() - last >= PROGRESS_EVERY_SEC:
+            out_q.put(("progress", wid, proc.take_progress()))
+            last = time.monotonic()
+    res = proc.result()
+    if live:
+        out_q.put(("progress", wid, proc.take_progress()))
+    out_q.put(("result", wid, res))

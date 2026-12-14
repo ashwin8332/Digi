@@ -15,8 +15,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 @dataclass(frozen=True)
 class Config:
-    # Feed shape
-    feed_start: datetime = datetime(2026, 12, 7, tzinfo=UTC)
+    # Feed shape. feed_start=None means "detect it from the first rows of the
+    # feed" (see pipeline.detect_feed_start), so other datasets work unchanged.
+    feed_start: datetime | None = None
     interval_sec: int = 300
     n_intervals: int = 576            # 48 h of 5-minute slots
     day2_start_idx: int = 288
@@ -34,8 +35,9 @@ class Config:
     min_down_run: int = 2
 
     # R7: vendors whose prb_util arrives as a 0-1 ratio and must be scaled to %.
-    # The dictionary says BRAVO; the data shows CHARLIE (see README).
-    prb_ratio_vendors: tuple[str, ...] = ("CHARLIE",)
+    # The dictionary says BRAVO; the data shows CHARLIE (see README). None means
+    # "trust the data": a vendor whose values never exceed 1 is sending a ratio.
+    prb_ratio_vendors: tuple[str, ...] | None = None
 
     # Maintenance window timezone (dictionary: India time).
     maintenance_tz_offset_min: int = 330
@@ -57,5 +59,7 @@ class Config:
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        d["feed_start"] = self.feed_start.isoformat()
+        d["feed_start"] = self.feed_start.isoformat() if self.feed_start else None
+        if self.prb_ratio_vendors is not None:
+            d["prb_ratio_vendors"] = list(self.prb_ratio_vendors)
         return d

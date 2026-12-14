@@ -22,11 +22,15 @@ import queue
 import sys
 import time
 import zlib
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
-from .config import Config
+from .config import UTC, Config
 from .detect import build_report
+from .live import LiveTracker
 from .reference import load_cells, load_windows, parse_utc
 from .worker import worker_main
 
@@ -60,29 +64,72 @@ def _get(q, procs):
             _check_workers(procs)
 
 
+def detect_feed_start(kpi: Path, interval_sec: int, sample: int = 5000) -> datetime:
+    """Find where a feed begins from its first rows, so any 48 h dataset works.
+
+    Rows arrive out of order and a few may be bad or future-dated, so the
+    earliest timestamp is not trusted on its own. The first slot that is
+    reported by at least half as many rows as the busiest early slot is taken
+    as the start, floored to the 5-minute grid.
+    """
+    counts: Counter[int] = Counter()
+    with open(kpi, encoding="utf-8-sig", newline="") as fh:
+        fh.readline()
+        for n, line in enumerate(fh):
+            if n >= sample:
+                break
+            parts = line.split(",", 3)
+            if len(parts) < 4:
+                continue
+            try:
+                counts[int(parse_utc(parts[1]).timestamp()) // interval_sec] += 1
+            except ValueError:
+                continue
+    if not counts:
+        raise SystemExit(f"No readable timestamps in {kpi}")
+    need = -(-max(counts.values()) // 2)
+    first = min(slot for slot, c in counts.items() if c >= need)
+    return datetime.fromtimestamp(first * interval_sec, UTC)
+
+
+def ratio_vendors(prb_vendor: dict[str, list[float]]) -> tuple[str, ...]:
+    """Vendors whose PRB never goes above 1.0 are sending a 0-1 ratio, not a percent."""
+    return tuple(sorted(v for v, (_, n, mx) in prb_vendor.items() if n and mx <= 1.0))
+
+
 def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
-        workers: int = 4, batch_size: int = 2000, queue_depth: int = 32) -> dict:
+        workers: int = 4, batch_size: int = 2000, queue_depth: int = 32,
+        progress: Callable[[dict], None] | None = None, pace: int | None = None) -> dict:
+    """Stream the feed and build the report.
+
+    progress: optional callback, called about four times a second with a live
+              snapshot (used by the /live page). None keeps the fast path.
+    pace:     optional cap in rows per second, to watch a run at human speed.
+    """
+    if cfg.feed_start is None:
+        cfg = replace(cfg, feed_start=detect_feed_start(kpi, cfg.interval_sec))
     cells = load_cells(cells_path)
     windows = load_windows(maint_path, cfg)
     start_epoch = int(cfg.feed_start.timestamp())
     step = cfg.interval_sec
+    live = progress is not None
 
-    # What each worker needs to know about a cell: PRB scale and decommission slot.
-    meta: dict[str, tuple[float, int | None]] = {}
+    # What each worker needs to know about a cell: vendor and decommission slot.
+    meta: dict[str, tuple[str, int | None]] = {}
     for c in cells.values():
-        scale = 100.0 if c.vendor in cfg.prb_ratio_vendors else 1.0
         dec = None
         if cfg.drop_after_decommission and c.decommissioned_at is not None:
             # first slot that starts at or after the decommission time
             secs = int(c.decommissioned_at.timestamp()) - start_epoch
             dec = -(-secs // step)
-        meta[c.cell_id] = (scale, dec)
+        meta[c.cell_id] = (c.vendor, dec)
 
     ctx = mp.get_context("spawn")
     in_qs = [ctx.Queue(maxsize=queue_depth) for _ in range(workers)]
     out_q = ctx.Queue()
     procs = [ctx.Process(target=worker_main,
-                         args=(in_qs[i], out_q, meta, cfg.n_intervals, start_epoch, step),
+                         args=(in_qs[i], out_q, meta, cfg.n_intervals, start_epoch, step,
+                               i, cfg.down_max_avail_sec if live else None),
                          daemon=True)
              for i in range(workers)]
     for p in procs:
@@ -96,6 +143,24 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
     lag = cfg.lateness_intervals
     rows = 0
     reader_malformed = 0  # lines the reader cannot even route
+    results: dict[int, dict] = {}
+    tracker = LiveTracker(workers, cfg, kpi, start_epoch) if live else None
+    next_tick = 0.0
+
+    def drain(block: bool) -> None:
+        """Pick up worker messages; in live mode also report progress."""
+        while True:
+            try:
+                msg = _get(out_q, procs) if block else out_q.get_nowait()
+            except queue.Empty:
+                return
+            kind, wid, body = msg
+            if kind == "result":
+                results[wid] = body
+                if block:
+                    return
+            elif tracker is not None:
+                tracker.worker_update(wid, body)
 
     try:
         with open(kpi, encoding="utf-8-sig", newline="") as fh:
@@ -106,6 +171,16 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
                 if not line.strip():
                     continue
                 rows += 1
+                if live:
+                    tracker.bytes_read += len(line)
+                    if pace and rows % 50 == 0:
+                        ahead = rows / pace - (time.perf_counter() - t0)
+                        if ahead > 0:
+                            time.sleep(ahead)
+                    if rows % 500 == 0 and time.perf_counter() >= next_tick:
+                        drain(False)
+                        progress(tracker.snapshot(rows, max_idx, time.perf_counter() - t0))
+                        next_tick = time.perf_counter() + 0.25
                 if line.count(",") != len(EXPECTED_HEADER) - 1:
                     reader_malformed += 1
                     continue
@@ -131,12 +206,18 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
                     # Anything older than (newest - 2h) can no longer receive rows (R2).
                     _put(in_qs[w], (max_idx - lag - 1, b), procs)
                     batches[w] = []
+                    if live:
+                        tracker.sent[w] += len(b)
 
         for w in range(workers):
             if batches[w]:
                 _put(in_qs[w], (max_idx - lag - 1, batches[w]), procs)
+                if live:
+                    tracker.sent[w] += len(batches[w])
             _put(in_qs[w], None, procs)
-        parts = [_get(out_q, procs) for _ in range(workers)]
+        while len(results) < workers:
+            drain(True)
+        drain(False)
         for p in procs:
             p.join()
     finally:
@@ -147,14 +228,33 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
 
     merged_cells: dict[str, dict] = {}
     stats: dict[str, float] = {}
-    for part in parts:
+    prb_vendor: dict[str, list[float]] = {}
+    for part in results.values():
         merged_cells.update(part["cells"])
         for k, v in part["stats"].items():
             stats[k] = stats.get(k, 0) + v
+        for v, (sm, n, mx) in part["prb_vendor"].items():
+            acc = prb_vendor.setdefault(v, [0.0, 0, mx])
+            acc[0] += sm
+            acc[1] += n
+            acc[2] = max(acc[2], mx)
     stats["rows"] = rows
     stats["malformed"] = stats.get("malformed", 0) + reader_malformed
 
+    # R7: now that every PRB value has been seen, decide which vendors send a ratio.
+    if cfg.prb_ratio_vendors is None:
+        cfg = replace(cfg, prb_ratio_vendors=ratio_vendors(prb_vendor))
+    ratio = set(cfg.prb_ratio_vendors)
+    stats["prb_sum"] = sum(sm * (100.0 if v in ratio else 1.0) for v, (sm, _, _) in prb_vendor.items())
+    for cid, tl in merged_cells.items():
+        c = cells.get(cid)
+        if c is not None and c.vendor in ratio:
+            tl["prb"] = [p * 100.0 if p >= 0 else p for p in tl["prb"]]
+
     report = build_report(merged_cells, stats, cells, windows, cfg)
+    report["prb_units"] = {v: {"max_raw": round(mx, 4), "values": int(n),
+                               "unit": "ratio 0-1 (x100)" if v in ratio else "percent"}
+                           for v, (_, n, mx) in sorted(prb_vendor.items())}
     report["metrics"] = {
         "workers": workers,
         "rows": rows,
@@ -162,6 +262,10 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
         "rows_per_sec": round(rows / elapsed) if elapsed else None,
         "batch_size": batch_size,
     }
+    if live:
+        final = tracker.snapshot(rows, max_idx, elapsed)
+        final["phase"] = "detecting"
+        progress(final)
     return report
 
 
@@ -176,6 +280,8 @@ def config_from_args(a: argparse.Namespace) -> Config:
         overrides["prb_ratio_vendors"] = tuple(v for v in a.prb_ratio_vendors.split(",") if v)
     if a.min_down_run is not None:
         overrides["min_down_run"] = a.min_down_run
+    if a.feed_start is not None:
+        overrides["feed_start"] = parse_utc(a.feed_start)
     return replace(cfg, **overrides) if overrides else cfg
 
 
@@ -194,7 +300,10 @@ def main(argv: list[str] | None = None) -> None:
     # Rule knobs, for the change request
     ap.add_argument("--down-max-avail", type=int, help="R4: down when avail_sec <= N")
     ap.add_argument("--maintenance-tz-offset", type=int, help="minutes east of UTC")
-    ap.add_argument("--prb-ratio-vendors", help="comma list of vendors sending 0-1 PRB")
+    ap.add_argument("--prb-ratio-vendors",
+                    help="comma list of vendors sending 0-1 PRB (default: detected from the data)")
+    ap.add_argument("--feed-start", help="UTC start of the 48 h feed, e.g. 2026-12-07T00:00:00Z "
+                                         "(default: detected from the data)")
     ap.add_argument("--min-down-run", type=int, help="R5: min consecutive down slots")
     a = ap.parse_args(argv)
 

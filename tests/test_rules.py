@@ -7,7 +7,7 @@ from noc.detect import down_runs, find_incidents, find_sleeping
 from noc.reference import Cell, Window
 from noc.worker import MISSING, CellProcessor
 
-CFG = Config()
+CFG = Config(feed_start=datetime(2026, 12, 7, tzinfo=UTC))
 START = int(CFG.feed_start.timestamp())
 
 
@@ -19,8 +19,8 @@ def row(seq, idx, cell, bytes_, prb="10", avail=300):
     return f"{seq},{ts(idx)},{cell},{bytes_},{prb},1,0,1,{avail}\n"
 
 
-def processor(scale=1.0, decom=None):
-    return CellProcessor({"A-1": (scale, decom)}, CFG.n_intervals, START, 300)
+def processor(vendor="ALPHA", decom=None):
+    return CellProcessor({"A-1": (vendor, decom)}, CFG.n_intervals, START, 300)
 
 
 class WorkerRules(unittest.TestCase):
@@ -66,13 +66,14 @@ class WorkerRules(unittest.TestCase):
         self.assertEqual(res["stats"]["too_late"], 1)
         self.assertEqual(res["cells"]["A-1"]["traffic"][0], 0)
 
-    def test_r7_prb_scaling_and_empty(self):
-        p = processor(scale=100.0)
+    def test_r7_raw_prb_per_vendor_and_empty_skipped(self):
+        # Workers keep raw values per vendor; the pipeline scales ratio vendors later.
+        p = processor(vendor="CHARLIE")
         p.add_line(row(1, 0, "A-1", 1, prb="0.25"))
         p.add_line(row(2, 1, "A-1", 2, prb=""))
         res = p.result()
         self.assertEqual(res["stats"]["prb_n"], 1)
-        self.assertAlmostEqual(res["stats"]["prb_sum"], 25.0)
+        self.assertEqual(res["prb_vendor"], {"CHARLIE": [0.25, 1, 0.25]})
 
     def test_decommissioned_rows_dropped(self):
         p = processor(decom=5)
