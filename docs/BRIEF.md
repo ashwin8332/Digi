@@ -1,8 +1,7 @@
 # Reference: the brief, rules and data dictionary
 
 A copy of the assessment text kept next to the code, so the rules can be checked
-while reading it. The dataset itself is **not** in the repo (the brief says not
-to commit it); see "Getting the data" in the README.
+while reading it. The dataset it describes is in `data/`.
 
 ## The job
 

@@ -1,6 +1,7 @@
 /* Neo-brutalist console: flat colour, thick ink borders, hard offset shadows. */
 :root {
   --ink: #111;
+  --navy: #14286b;
   --paper: #fffbea;
   --card: #fff;
   --yellow: #ffd23f;
@@ -43,16 +44,18 @@ h2 { font-size: 1.2rem; display: flex; gap: .6rem; align-items: center; }
 .top {
   display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
   padding: 1.2rem clamp(1rem, 3vw, 2.5rem);
-  background: var(--yellow); border-bottom: var(--bw) solid var(--ink);
+  background: var(--navy); color: var(--paper); border-bottom: var(--bw) solid var(--ink);
 }
+.top .muted { color: #c7d2f5; }
+.top .btn, .top .ref { box-shadow: 3px 3px 0 var(--yellow); }
 .brand { display: flex; gap: 1rem; align-items: center; }
 .brand__tag {
   font-family: var(--mono); font-weight: 700; font-size: 1.3rem;
-  background: var(--ink); color: var(--yellow); padding: .5rem .7rem;
-  box-shadow: 4px 4px 0 var(--pink);
+  background: var(--yellow); color: var(--ink); padding: .5rem .7rem;
+  border: var(--bw) solid var(--ink); box-shadow: 4px 4px 0 var(--pink);
 }
 .top__right { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
-.ref { background: var(--card); border: var(--bw) solid var(--ink); padding: .35rem .6rem; box-shadow: var(--shadow-sm); }
+.ref { color: var(--ink); background: var(--card); border: var(--bw) solid var(--ink); padding: .35rem .6rem; box-shadow: var(--shadow-sm); }
 .runs { display: flex; gap: .5rem; }
 
 main { padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 2rem; display: grid; gap: 1.6rem; max-width: 1500px; margin: 0 auto; }

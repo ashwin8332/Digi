@@ -9,7 +9,7 @@ Python 3.10+ standard library only. Nothing to install.
 
 ## How to run
 
-1. Put your three files in `data/` (git-ignored):
+1. The three input files are committed in `data/` (generated for this candidate from the assessment page). To run on a different dataset, replace them:
 
    ```
    data/kpi_5min.csv
