@@ -48,6 +48,27 @@ The console shows the next shift what happened.
 It uses only the Python standard library and plain HTML/JS, so there is nothing
 to install. There is no login screen.
 
+## See it working
+
+<p align="center">
+  <a href="docs/assets/walkthrough.webm"><img src="docs/assets/walkthrough.gif" width="900" alt="Two-minute walkthrough: run the pipeline, the console's answer cards A1 to A7, incident filters, the map in Status, Traffic and PRB modes, a cell's day 1 vs day 2 charts, sleeping-cell evidence, the change run, then a live run on the /live page streaming to the same answers"></a>
+</p>
+
+<p align="center">
+  <a href="docs/assets/walkthrough.webm"><b>▶ Watch the full walkthrough (2 min, no sound)</b></a> ·
+  <a href="#other-datasets-and-the-live-page"><b>● Open the live page</b></a> (<code>http://127.0.0.1:8000/live</code>)
+</p>
+
+The walkthrough runs the pipeline, then goes through the console:
+- answers A1–A7;
+- incidents with their filters;
+- the map in all three modes;
+- a cell's day-1 vs day-2 charts;
+- the sleeping-cell evidence;
+- the change run.
+
+It ends with a live run on `data/` that streams to the same answers.
+
 ## Four ways to use it
 
 | | Best for | Start |
@@ -63,6 +84,7 @@ The three input files are committed in `data/`, so a fresh clone runs as is.
 
 ```bash
 git clone https://github.com/ashwin8332/Digi && cd Digi
+pip install -r requirements.txt   # nothing to install: standard library only
 
 python -m noc.pipeline        # stream 279k rows through 4 workers, print A1–A5
 python -m noc.serve           # console on http://127.0.0.1:8000
@@ -462,6 +484,7 @@ The real feed has 0 malformed and 0 out-of-range rows.
 ## Project layout
 
 ```
+requirements.txt   Python 3.10+, standard library only (no packages)
 noc/config.py      every rule knob (R1–R7, sleeping thresholds)
 noc/reference.py   cells.csv and maintenance.csv (IST → UTC)
 noc/worker.py      per-cell state: validation, R1, R2, R3, R4, R7 (runs in worker processes)

@@ -1,0 +1,14 @@
+# Night shift handover: NOC KPI pipeline and console
+#
+# Runtime: Python 3.10 or newer, standard library only.
+# Nothing needs installing; this file exists so the usual setup step works:
+#
+#   pip install -r requirements.txt
+#
+# Used from the standard library: multiprocessing, queue, zlib, csv, json, gzip,
+# http.server, threading, argparse, dataclasses, unittest.
+#
+# The console and live page are plain HTML/CSS/JS (no build step, no npm).
+#
+# Optional, for development only (not needed to run or test):
+#   ruff>=0.8      # lint:  python -m ruff check noc tests
