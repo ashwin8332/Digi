@@ -324,6 +324,7 @@ function renderStats() {
     ["rows streamed", num(s.rows)], ["duplicates dropped (R1)", num(s.duplicates_dropped)],
     ["clean readings", num(s.clean)], ["arrived > 2 h late (R2)", num(s.too_late)],
     ["counter restarts (R3)", num(s.resets)], ["after decommission", num(s.after_decommission)],
+    ["malformed rows skipped", num(s.malformed ?? 0)],
     ["PRB values used / empty", `${num(s.prb_n)} / ${num(s.clean - s.prb_n)}`],
     ["workers", m.workers], ["rows / second", num(m.rows_per_sec)],
     ["down when avail ≤", `${c.down_max_avail_sec} s`], ["PRB ratio vendors", c.prb_ratio_vendors.join(", ")],
