@@ -1,218 +1,322 @@
 RECEIPT: <paste the receipt from the assessment page here>
 
-# NOC handover: streaming KPI pipeline and console
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="NOC Shift handover" width="520">
+</p>
 
-Streams 48 hours of 5-minute counters from 480 cells, cleans them by rules R1–R7,
-finds incidents and sleeping cells, and shows the next shift what happened.
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.10%2B-14286b?style=flat&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/dependencies-none%20(stdlib)-111111?style=flat" alt="No dependencies">
+  <img src="https://img.shields.io/badge/tests-29%20passing-3ddc84?style=flat" alt="29 tests passing">
+  <img src="https://img.shields.io/badge/audit-0%20failures-3ddc84?style=flat" alt="Audit 0 failures">
+  <img src="https://img.shields.io/badge/workers-1%20%E2%86%92%204-4d96ff?style=flat" alt="1 to 4 workers">
+  <img src="https://img.shields.io/badge/handover__ref-NOC--1746-ffd23f?style=flat" alt="handover_ref NOC-1746">
+</p>
 
-Python 3.10+ standard library only. Nothing to install.
+<p align="center"><b>Find what broke last night, how much traffic the network carried, and which cells look healthy but carry nothing.</b></p>
 
-## How to run
+<p align="center">Stream the feed. Clean it by the rules. Hand over with evidence.</p>
 
-1. The three input files are committed in `data/` (generated for this candidate from the assessment page). To run on a different dataset, replace them:
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#answers">Answers</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-was-wrong-in-the-dictionary">Dictionary fix</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="docs/HOW_IT_WORKS.md">Deep dive</a> ·
+  <a href="docs/VERIFICATION.md">Verification</a>
+</p>
 
-   ```
-   data/kpi_5min.csv
-   data/cells.csv
-   data/maintenance.csv
-   ```
+<p align="center"><img src="docs/assets/hero.png" width="900" alt="The console: answer cards A1 to A5 and the network traffic chart with unplanned incidents marked in red"></p>
 
-2. Run the pipeline (4 workers by default):
+This project is a streaming pipeline and a web console for a mobile network of
+**480 cells** that each report counters every **5 minutes** for **48 hours**
+(279,069 rows, arriving out of order, late and sometimes twice).
 
-   ```
-   python -m noc.pipeline
-   ```
+The pipeline reads the feed **line by line** and spreads it across **worker
+processes**. It applies rules R1–R7 and finds **incidents** (planned vs
+unplanned) and **sleeping cells**: cells that say they are up but serve nobody.
+The console shows the next shift what happened.
 
-   It prints the answers and writes `out/baseline/report.json` and `out/baseline/timeline.json`.
+It uses only the Python standard library and plain HTML/JS, so there is nothing
+to install. There is no login screen.
 
-3. Start the console and open http://127.0.0.1:8000:
+## Three ways to use it
 
-   ```
-   python -m noc.serve
-   ```
-
-Other commands:
-
-```
-python -m noc.pipeline --workers 1       # single worker
-python -m noc.bench                      # rows/sec with 1 and 4 workers (median of 5)
-python -m unittest discover -s tests -t . # 29 tests: rules, end-to-end, API contract, bad input
-python -m noc.audit                      # checks the output against the brief (run the pipeline first)
-python tests/oracle.py data              # naive in-memory re-implementation, cross-checks A1-A4
-```
-
-## Answers (baseline)
-
-| | | |
+| | Best for | Start |
 |---|---|---|
-| A1 | Clean readings | **273568** |
-| A2 | Total traffic, GB | **72672.15** |
-| A3 | Unplanned incidents | **18** (24 incidents, 6 planned) |
-| A4 | Mean PRB, % | **42.15** |
-| A5 | Sleeping cells | **MH1802-2,MH2701-3,MH3779-3,MH4986-1** |
-| A6 / A7 | After the change request | see "Change request" below |
+| **The console** | The next shift: incidents, the map of every cell, sleeping-cell evidence | `python -m noc.serve` → http://127.0.0.1:8000 |
+| **The pipeline CLI** | Getting the numbers, re-running for a change request | `python -m noc.pipeline` |
+| **The JSON API** | Feeding another tool (ticketing, wall screen); every reply carries `handover_ref` | `GET /api/summary`, `/api/incidents`, `/api/sleeping` … |
 
-`tests/oracle.py` is a separate, deliberately simple implementation (it loads
-everything into memory). It gets the same A1–A4.
+## Quick start
+
+The three input files are committed in `data/`, so a fresh clone runs as is.
+
+```bash
+git clone https://github.com/ashwin8332/Digi && cd Digi
+
+python -m noc.pipeline        # stream 279k rows through 4 workers, print A1–A5
+python -m noc.serve           # console on http://127.0.0.1:8000
+```
+
+Requirements: Python 3.10 or newer. Nothing else.
+
+```bash
+python -m noc.pipeline --workers 1           # single worker
+python -m noc.bench                          # rows/s with 1 and 4 workers (median of 5)
+python -m unittest discover -s tests -t .    # 29 tests: rules, end-to-end, API, bad input
+python -m noc.audit                          # check the output against the brief
+python tests/oracle.py data                  # independent naive implementation, cross-checks A1–A4
+```
+
+To run on a different dataset, replace `data/kpi_5min.csv`, `data/cells.csv`
+and `data/maintenance.csv`, or point at them with `--data <folder>`.
+
+## How to use it
+
+<p align="center"><img src="docs/assets/usage-flow.svg" width="1000" alt="Usage flow: get the data, run the pipeline, verify, open the console; then on shift read the answers, see what broke, scan the map, open a cell, hand over. A change request re-runs the pipeline with one flag."></p>
+
+| Step | Do this | You get |
+|---|---|---|
+| 1 | Data in `data/` | the feed, cell inventory and approved windows |
+| 2 | `python -m noc.pipeline` | A1–A5 in the terminal, results in `out/baseline/` |
+| 3 | `unittest`, `noc.audit`, `oracle.py` | proof the numbers follow the rules |
+| 4 | `python -m noc.serve` | the console at http://127.0.0.1:8000 |
+| 5 | Read the answer cards | the seven numbers, at the top of the page |
+| 6 | **What broke** → *Last night* | last night's outages with UTC and IST times, cells down, planned/unplanned, ticket |
+| 7 | **Map** → Status / Traffic / PRB | every cell over 48 h; click an incident to outline it, hover for values |
+| 8 | Open a cell (or `/#cell=MH2701-3`) | day 1 vs day 2 traffic, PRB and users for that cell |
+| 9 | Hand over | tickets for the unplanned incidents and sleeping cells, quoting `REF NOC-1746` |
+
+## What you see
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/incidents.png" alt="Incident table with Last night, Unplanned, Planned and All filters"><br><b>What broke</b>: every incident with start time in UTC and IST, duration, the cells that went down, planned or unplanned, and the ticket.</td>
+<td width="50%"><img src="docs/assets/heatmap.png" alt="Heatmap of 480 cells by 576 five-minute intervals"><br><b>All 480 cells over 48 hours</b>: one pixel per cell per 5 minutes. Red = down, yellow = partly up, grey = missing row, dark = decommissioned, pink box = sleeping suspect.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/assets/sleeping.png" alt="Sleeping-cell suspect cards with day 1 versus day 2 hourly traffic"><br><b>Sleeping-cell suspects</b>: hourly traffic on day 1 (grey) vs day 2 (pink), the asleep window shaded, availability and users as evidence.</td>
+<td width="50%"><img src="docs/assets/cell.png" alt="Cell detail view for MH2701-3"><br><b>Cell view</b>: 48 h status strip, traffic, PRB and users, day 1 dashed vs day 2. MH2701-3 drops to zero for almost 5 hours while reporting itself up.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/assets/windows.png" alt="Maintenance windows and pipeline statistics"><br><b>Maintenance windows and pipeline</b>: which approved windows actually saw an outage (approved does not mean the work happened), and the stream's own health: duplicates, late rows, counter restarts, malformed rows, throughput and active rule settings.</td>
+</tr>
+</table>
+
+## Answers
+
+| | Question | Answer |
+|---|---|---|
+| A1 | Clean readings (after R1) | **273568** |
+| A2 | Total traffic, GB (R3, two decimals) | **72672.15** |
+| A3 | Unplanned incidents (R4, R5, R6) | **18** (24 incidents, 6 planned) |
+| A4 | Mean PRB, % (R7, two decimals) | **42.15** |
+| A5 | Sleeping cells | **MH1802-2,MH2701-3,MH3779-3,MH4986-1** |
+| A6 | Total traffic after the change, GB | *waiting for the change request to unlock* |
+| A7 | Unplanned incidents after the change | *waiting for the change request to unlock* |
+
+A1–A4 are cross-checked by `tests/oracle.py`, a separate, deliberately naive
+implementation that loads everything into memory. It gets the same numbers.
+
+## How it works
+
+<p align="center"><img src="docs/assets/architecture.svg" width="1000" alt="Architecture: kpi_5min.csv to a reader that routes by cell to N worker processes, then detection, JSON output, API and console"></p>
+
+1. **Reader** (one process) reads `kpi_5min.csv` one line at a time. It routes each row by `crc32(cell_id) % N`, so a cell always lands on the same worker. It tracks the newest timestamp and sends batches with a **watermark** of *newest − 2 h*. Queues are bounded, so a slow worker slows the reader instead of filling memory.
+2. **Workers** (N processes) keep only about 2 hours of pending rows per cell. They apply **R1** on arrival. Once an interval falls behind the watermark it can no longer change (**R2**), so the worker finalises it **in time order**: traffic delta or restart (**R3**), availability (**R4**) and PRB (**R7**). The output is a fixed 576-slot timeline per cell, never raw rows.
+3. **Detection** merges the timelines. It finds runs of ≥ 2 down intervals and merges overlapping runs per site (**R5**). It marks an incident planned only if it lies fully inside an IST→UTC-converted window for its site (**R6**). Then it finds sleeping cells (below).
+4. **API + console** serve `out/<run>/`. Every JSON document has `"handover_ref": "NOC-1746"`.
+
+Full explanation, design reasons and real-world use: **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
+
+<details>
+<summary><b>Rules → code</b></summary>
+
+| Rule | Where | Tested by |
+|---|---|---|
+| R1 duplicates: highest `ingest_seq` wins | `noc/worker.py` `add_line` | `test_r1_*`, e2e |
+| R2 at most 2 h late | watermark in `noc/pipeline.py`, `CellProcessor.advance` | `test_r2_*`, e2e late row |
+| R3 counter delta, restart, first = 0, 1 GB = 10⁹ B | `CellProcessor._finalise` | `test_r3_*` (4), e2e, oracle |
+| R4 down only when `avail_sec` = 0 | `detect.is_down` | `test_r4_*` |
+| R5 ≥ 2 in a row; same-site overlaps = one | `detect.down_runs`, `detect.find_incidents` | `test_r5_*`, oracle, audit |
+| R6 planned only if fully inside a window | `detect.find_incidents` | `test_r6_*`, e2e, audit |
+| R7 PRB 0–100, empty left out | `CellProcessor._finalise` | `test_r7_*`, e2e |
+
+</details>
+
+<details>
+<summary><b>Decisions where the rules leave room</b></summary>
+
+- **A missing row breaks a down run.** "Down, missing, down" is not 2 in a row (R4: missing is not down; the brief's picture shows grey as not an outage).
+- **Incident span** runs from the first down interval's start to the last one's end. Same-site runs merge when they overlap; touching end to start is not overlap.
+- **Planned** means the whole merged incident lies inside one window of that site. An incident that overruns its window is unplanned, and the console names the window it overran.
+- **Traffic across gaps** uses the previous reading the cell actually sent.
+- **Decommissioned cells**: rows at or after `decommissioned_at` are dropped (there are none). Their silence is drawn as decommissioned, never as an outage or as sleeping.
+
+`python -m noc.audit` shows none of these choices changes A3 on this data: 0
+down–missing–down patterns, 0 touching same-site incidents and 0 window
+overruns. 8 single down intervals are correctly ignored.
+
+</details>
+
+### Sleeping cells: the method
+
+A day-2 interval is **asleep** when the cell:
+
+1. sent a reading and reports itself available (`avail_sec > 0`);
+2. carried **≤ 1 MB** in those 5 minutes;
+3. carried **≥ 50 MB** in the *same slot on day 1*;
+4. and day 2 is below **2 %** of day 1 for that slot.
+
+A cell is a suspect after **1 hour** of consecutive asleep intervals.
+
+Comparing each cell **with itself at the same time of day** is what stops
+nightly quiet from being flagged. MH1509-1, MH5553-2 and MH6521-3 go silent for
+3 hours on day 2, but they were silent at the same time on day 1, so they are
+correctly ignored.
+
+The four suspects carry 0 bytes with 0 users for 95–285 minutes while reporting
+300 s availability, at hours when they carried 2.8–32 GB on day 1. A much
+looser check (day 2 below 30 % of day 1) finds the same four and no others.
 
 ## What was wrong in the dictionary
 
-The dictionary says *"ALPHA and CHARLIE send a percentage. BRAVO sends a ratio from 0 to 1."*
-The data says the opposite for BRAVO and CHARLIE:
+The dictionary says *"ALPHA and CHARLIE send a percentage. BRAVO sends a ratio from 0 to 1."* The data says the opposite for BRAVO and CHARLIE:
 
 | Vendor | `prb_util` ≤ 1 | `prb_util` > 1 |
 |---|---:|---:|
 | ALPHA | 275 | 126,587 |
 | BRAVO | 72 | 98,729 |
-| CHARLIE | 52,015 | 0 |
+| CHARLIE | **52,015** | **0** |
 
 **CHARLIE** sends the 0–1 ratio, so the pipeline multiplies CHARLIE by 100
 (`prb_ratio_vendors = ("CHARLIE",)` in `noc/config.py`). Following the
-dictionary instead (scaling BRAVO) would give a mean PRB of 1,522 %, which is impossible for a percentage.
+dictionary instead (scaling BRAVO) gives a mean PRB of **1,522 %**, which is
+impossible for a percentage.
 
-The other dictionary lines hold in the data. `ingest_seq` always increases. No
-row is more than 2 h late. `avail_sec` stays within 0–300. Decommissioned cells
-stop exactly at their UTC time. Every outage at a site with a window falls
-inside that window once the window is read as IST.
+Every other line was checked against the data and holds:
 
-## How it works
+- `ingest_seq` always increases;
+- no row is more than 2 h late;
+- `avail_sec` stays within 0–300;
+- decommissioned cells stop exactly at their UTC time;
+- every outage at a site with a window falls inside that window once the window is read as IST.
 
-```
-reader (main process)                         N worker processes
-  for line in kpi_5min.csv:   ── batches ──▶   per-cell buffer of pending intervals
-    route by crc32(cell_id) % N                R1: keep highest ingest_seq
-    track newest ts                             finalise when behind watermark:
-    watermark = newest − 2h (R2)                  R3 traffic, R4 avail, R7 PRB
-                                                → fixed 576-slot timeline per cell
-                     merged timelines ──▶ detect.py ──▶ out/<run>/*.json ──▶ serve.py ──▶ web/
-```
+## Performance
 
-- **Streaming.** The file is read one line at a time. Queues are bounded (32 batches per worker), so the reader slows down if workers fall behind instead of buffering the file.
-- **Workers.** A cell always goes to the same worker, so per-cell state is private and lock-free. A worker only holds about 2 hours of pending rows per cell. Anything older than the watermark is final, because R2 says nothing can still arrive for it.
-- **Order.** Rows arrive out of order, so traffic deltas are computed only when an interval is finalised, in time order, never in arrival order.
-- **Output.** Workers return compact timelines (480 × 576), not rows. Detection runs on those.
-
-### Decisions where the rules leave room
-
-- **A missing row breaks a down run.** "Down, missing, down" is not 2 in a row (R4: missing is not down; the picture shows grey as not an outage).
-- **Incident span** is the first down interval's start to the last down interval's end. Same-site runs merge when they overlap in time (touching end-to-start does not count as overlap).
-- **Planned** means the whole merged incident lies inside one window of that site. An incident that starts inside a window and runs past its end is unplanned; the console shows which window it overran.
-- **Traffic across gaps.** After missing rows, the delta is taken from the previous reading the cell actually sent.
-- **Decommissioned cells.** Rows at or after `decommissioned_at` would be dropped (there are none). Their silence is shown in the map as decommissioned, never as an outage or as sleeping.
-
-`python -m noc.audit` checks these readings against the data. None of the
-alternatives would change A3 on this dataset:
-
-- 0 down–missing–down patterns;
-- 0 same-site incidents that only touch end to start;
-- 0 incidents that run past the end of a window.
-
-8 single down intervals are correctly ignored by R5.
-
-### Bad input
-
-Each row is validated before R1 runs, so a broken row can never beat a good
-row in a duplicate contest. Lines with the wrong field count, non-numeric
-values, `avail_sec` outside 0–300 or an unparseable timestamp are counted as
-`malformed` and skipped. Rows dated outside the feed are counted and skipped,
-and they do not move the watermark. One future-dated row would otherwise make
-every later row "too late". If a worker process dies, the run stops with an
-error instead of hanging. The real feed has 0 malformed and 0 out-of-range rows.
-
-### Sleeping cells: the method
-
-A day-2 interval is *asleep* for a cell when all of these hold:
-
-1. the cell sent a reading and says it is available (`avail_sec` > 0);
-2. it carried at most 1 MB in those 5 minutes;
-3. the **same cell, at the same time on day 1**, carried at least 50 MB;
-4. and day 2 is below 2 % of day 1 for that slot.
-
-A cell is a suspect when it has at least 1 hour of consecutive asleep intervals.
-A missing row neither breaks nor extends a stretch.
-
-Comparing each cell with itself at the same time of day is what keeps out cells
-that are quiet every night. Several cells (e.g. MH1509-1, MH5553-2, MH6521-3) go
-silent for 3 hours on day 2, but they were silent at the same time on day 1 too,
-so they are not flagged.
-
-The four suspects are clear-cut: 0 bytes and 0 connected users for 95–285
-minutes while reporting 300 s availability, at hours when they carried
-2.8–32 GB on day 1. A looser check (day 2 below 30 % of day 1) finds the same
-four and no others.
-
-## Rows per second
-
-`python -m noc.bench` runs each setting 5 times and reports the median. The
-timing covers reading, routing, worker processing and collecting results.
-Process start-up (~0.3 s, fixed) is not included.
+`python -m noc.bench` runs each setting 5 times and reports the median. It times
+reading, routing, worker processing and collecting results. Process start-up
+(~0.3 s, fixed) is not included.
 
 | Workers | Median rows/s | Range over 5 runs |
 |---:|---:|---|
 | 1 | 118,786 | 78k – 183k |
 | 4 | 258,924 | 244k – 269k |
 
-That is about 2.2× faster with 4 workers. Measured on a 12-thread Intel laptop
-(Windows 11, Python 3.13) with a browser and the console server open, so the
-single-worker runs especially vary. These numbers include full validation of
-every row; before that was added, single runs reached about 260k (1 worker) and
-650k (4 workers). Scaling is less than 4×: the single reader process does the
-file I/O, routing and pickling, and that becomes the limit.
+That is about **2.2× faster with 4 workers**. Measured on a 12-thread Intel
+laptop (Windows 11, Python 3.13) with a browser and the console server open, so
+single-worker runs vary. The numbers include full validation of every row;
+before that was added, single runs reached about 260k (1 worker) and 650k
+(4 workers). Scaling is below 4× because a single reader does the file I/O,
+routing and pickling, and that becomes the limit.
 
 ## Change request
 
-Every rule is a field in `noc/config.py`, and the likely ones are also CLI
-flags. A change runs the same code with a different config and writes to its
-own folder:
+Every rule is a field in [`noc/config.py`](noc/config.py), and the likely ones
+are CLI flags. A change runs **the same code** with a different setting and
+writes to its own folder:
 
-```
-python -m noc.pipeline --tag change --down-max-avail 60          # e.g. R4 becomes "avail_sec <= 60"
-python -m noc.pipeline --tag change --min-down-run 3             # e.g. R5 needs 3 in a row
-python -m noc.pipeline --tag change --maintenance-tz-offset 0    # e.g. windows given in UTC
+```bash
+python -m noc.pipeline --tag change --down-max-avail 60          # R4 becomes "avail_sec <= 60"
+python -m noc.pipeline --tag change --min-down-run 3             # R5 needs 3 in a row
+python -m noc.pipeline --tag change --maintenance-tz-offset 0    # windows given in UTC
 python -m noc.pipeline --tag change --prb-ratio-vendors BRAVO,CHARLIE
 ```
 
-The console then shows a `change` run button and A6/A7 cards with the
+The console then shows a **change** run button and **A6 / A7** cards with the
 difference from baseline.
 
-*(Fill in once the change request is unlocked: what it asked, what changed, A6, A7.)*
+*(To be filled in once the change request is unlocked: what it asked, the flag used, A6, A7.)*
 
 ## API
 
-Every JSON response has `"handover_ref": "NOC-1746"` at the top level.
-All endpoints take `?run=baseline|change`.
+Every response has `"handover_ref": "NOC-1746"` at the top level, including errors. All endpoints take `?run=baseline|change`.
 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/runs` | runs available and their answers |
 | `GET /api/summary` | answers, pipeline stats, windows, network traffic per slot |
-| `GET /api/incidents?planned=0\|1` | incidents with cells, times, planned flag, ticket |
-| `GET /api/sleeping` | suspects with evidence (hourly day-1 vs day-2 traffic, users, availability) |
+| `GET /api/incidents?planned=0\|1` | incidents: cells, times, planned flag, ticket |
+| `GET /api/sleeping` | suspects with evidence (hourly day 1 vs day 2, users, availability) |
 | `GET /api/heatmap` | 480 × 576 grids: status, traffic MB, PRB, users |
 | `GET /api/cell/<cell_id>` | one cell's timelines, its incidents and sleeping evidence |
 
+<details>
+<summary>Example</summary>
+
+```bash
+curl -s http://127.0.0.1:8000/api/incidents?planned=0
+```
+
+```json
+{"handover_ref":"NOC-1746","run":"baseline","count":18,"incidents":[
+  {"id":"INC-001","site_id":"MH1621","start":"2026-12-07T03:05:00Z","end":"2026-12-07T03:15:00Z",
+   "minutes":10,"cells":["MH1621-2"],"planned":false,"ticket":null, "...": "..."}]}
+```
+
+</details>
+
+## Testing and verification
+
+| Check | Proves |
+|---|---|
+| `tests/test_rules.py` (13) | each rule on hand-made cases |
+| `tests/test_pipeline_e2e.py` (6) | a hand-built feed through the real multi-process pipeline matches hand-computed numbers; 1 and 3 workers give identical results |
+| `tests/test_api.py` (6) | `handover_ref` on every response, filters, JSON 404s, no path traversal |
+| `tests/test_robustness.py` (4) | malformed lines, a future-dated row, a BOM and a dead worker are handled |
+| `tests/oracle.py` | an independent naive implementation agrees on A1–A4 |
+| `python -m noc.audit` | invariants on the real output + whether other rule readings would change A3 |
+
+The tests were checked by breaking R1, R3 and `handover_ref` on purpose: each
+time, the tests failed. A line-by-line check of every requirement in the brief
+is in **[docs/VERIFICATION.md](docs/VERIFICATION.md)**.
+
+### Bad input
+
+- Each row is validated **before R1**, so a broken row can never beat a good one in a duplicate contest.
+- Lines with the wrong field count, non-numeric values, `avail_sec` outside 0–300 or an unparseable timestamp are counted as `malformed` and skipped.
+- Rows dated outside the feed are counted and skipped, and they **do not move the watermark**.
+- If a worker dies, the run stops with an error instead of hanging.
+
+The real feed has 0 malformed and 0 out-of-range rows.
+
 ## What I cut
 
-- **No database and no live push to the browser.** The console reads the pipeline's output after the run. A real NOC would stream it over websockets.
-- **Only one baseline for sleeping cells.** With only two days of data, day 1 is the only "normal". With more history I would use the median of several days per time slot.
-- **Fixed thresholds** (1 MB, 50 MB, 2 %, 1 hour), chosen by looking at this dataset. They are in config and not tuned on anything else.
+- **No database and no live push to the browser.** The console reads the pipeline's output after the run. A real NOC would stream it (see [real-world use](docs/HOW_IT_WORKS.md#3-using-it-in-the-real-world)).
+- **Only one baseline for sleeping cells.** With two days of data, day 1 is the only "normal". With more history: the median of several days per time slot.
+- **Fixed thresholds** (1 MB, 50 MB, 2 %, 1 hour), chosen by looking at this dataset. They live in config. The result held under a much looser check.
 - **The heatmap draws one pixel per cell per interval** with no zoom. Clicking a row opens the cell's full charts instead.
 - **No Docker, no auth** (the brief asks for no login screen).
-- **The parser assumes plain CSV with no quoted fields.** That is true for this feed, and the header is checked at start-up.
+- **The parser assumes plain CSV with no quoted fields.** That is true for this feed; the header is checked at start-up.
 
-## Layout
+## Project layout
 
 ```
-noc/config.py      every rule knob (R1-R7, sleeping thresholds)
-noc/reference.py   cells.csv and maintenance.csv (IST -> UTC)
-noc/worker.py      per-cell state, R1/R2/R3/R4/R7, runs inside worker processes
+noc/config.py      every rule knob (R1–R7, sleeping thresholds)
+noc/reference.py   cells.csv and maintenance.csv (IST → UTC)
+noc/worker.py      per-cell state: validation, R1, R2, R3, R4, R7 (runs in worker processes)
 noc/pipeline.py    reader, routing, watermark, CLI
-noc/detect.py      incidents (R5/R6), sleeping cells, report
+noc/detect.py      incidents (R5, R6), sleeping cells, report
 noc/serve.py       JSON API + static files
+noc/audit.py       invariant checks against the brief
 noc/bench.py       1 vs 4 worker benchmark
 web/               console (HTML/CSS/JS, no build step)
-noc/audit.py       invariant checks against the brief + rule-interpretation sensitivities
-tests/             rule unit tests, end-to-end, API contract, bad-input tests, naive oracle
-docs/BRIEF.md      the brief, rules and data dictionary for reference
-docs/PLAN.md       the build plan
+tests/             rule, end-to-end, API and bad-input tests + naive oracle
+data/              kpi_5min.csv, cells.csv, maintenance.csv
+docs/              BRIEF (the assignment), PLAN, HOW_IT_WORKS, VERIFICATION, assets
 ```
+
+<p align="center"><sub>DigiPlus IT campus assessment. The network, sites and vendors in this exercise are invented.</sub></p>
