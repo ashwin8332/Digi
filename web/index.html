@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOC Handover Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="brand">
+      <span class="brand__tag">NOC</span>
+      <div>
+        <h1>Shift handover</h1>
+        <p class="muted mono" id="feedRange">Loading feed…</p>
+      </div>
+    </div>
+    <div class="top__right">
+      <div class="runs" role="group" aria-label="Pipeline run" id="runs"></div>
+      <span class="ref mono" title="handover_ref from the API">REF <b id="ref">—</b></span>
+    </div>
+  </header>
+
+  <main id="main">
+    <section aria-labelledby="h-answers">
+      <h2 id="h-answers" class="sr-only">Answers</h2>
+      <div class="answers" id="answers"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-net">
+      <div class="card__head">
+        <h2 id="h-net"><span class="chip chip--blue">01</span> Network traffic, every 5 minutes</h2>
+        <p class="muted">Sum of all cells by R3. Red ticks mark unplanned incidents.</p>
+      </div>
+      <div id="netChart" class="chart"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-inc">
+      <div class="card__head">
+        <h2 id="h-inc"><span class="chip chip--red">02</span> What broke</h2>
+        <div class="filters" role="group" aria-label="Filter incidents">
+          <button class="btn btn--sm is-on" data-filter="unplanned">Unplanned</button>
+          <button class="btn btn--sm" data-filter="planned">Planned</button>
+          <button class="btn btn--sm" data-filter="all">All</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="incTable">
+          <thead><tr>
+            <th scope="col">ID</th><th scope="col">Site</th><th scope="col">Cells down</th>
+            <th scope="col">Start (UTC)</th><th scope="col">Start (IST)</th>
+            <th scope="col">Duration</th><th scope="col">Type</th><th scope="col">Ticket</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-map">
+      <div class="card__head">
+        <h2 id="h-map"><span class="chip chip--yellow">03</span> All 480 cells over 48 hours</h2>
+        <div class="filters" role="group" aria-label="Heatmap metric">
+          <button class="btn btn--sm is-on" data-metric="status">Status</button>
+          <button class="btn btn--sm" data-metric="traffic">Traffic</button>
+          <button class="btn btn--sm" data-metric="prb">PRB %</button>
+        </div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="map">
+        <div class="map__y" id="mapY" aria-hidden="true"></div>
+        <div class="map__body">
+          <div class="map__x mono" id="mapX" aria-hidden="true"></div>
+          <div class="map__canvas">
+            <canvas id="heat" width="576" height="480" role="img"
+                    aria-label="Heatmap of cell status: rows are cells grouped by cluster and site, columns are 5-minute intervals"></canvas>
+            <canvas id="heatOverlay" width="1152" height="960" aria-hidden="true"></canvas>
+            <div class="tip mono" id="tip" hidden></div>
+          </div>
+        </div>
+      </div>
+      <p class="muted small">Hover for details, click a row to open the cell. Rows are sorted by cluster, then site. The thick line is the start of day 2 (00:00 UTC, 8 Dec).</p>
+    </section>
+
+    <section class="card" aria-labelledby="h-sleep">
+      <div class="card__head">
+        <h2 id="h-sleep"><span class="chip chip--pink">04</span> Sleeping-cell suspects</h2>
+        <p class="muted">Available, carrying nothing, at a time the same cell was busy on day 1.</p>
+      </div>
+      <div class="sleep" id="sleeping"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card" aria-labelledby="h-win">
+        <div class="card__head"><h2 id="h-win"><span class="chip chip--green">05</span> Maintenance windows</h2></div>
+        <div class="table-wrap">
+          <table class="table table--compact" id="winTable">
+            <thead><tr><th scope="col">Ticket</th><th scope="col">Site</th><th scope="col">Activity</th>
+              <th scope="col">Window (UTC)</th><th scope="col">Outage seen?</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-pipe">
+        <div class="card__head"><h2 id="h-pipe"><span class="chip">06</span> Pipeline</h2></div>
+        <dl class="stats mono" id="pipeStats"></dl>
+      </section>
+    </div>
+  </main>
+
+  <dialog class="drawer" id="cellDrawer" aria-labelledby="cellTitle">
+    <div class="drawer__head">
+      <h2 id="cellTitle">Cell</h2>
+      <button class="btn btn--sm" id="closeDrawer" aria-label="Close">Close ✕</button>
+    </div>
+    <div id="cellBody"></div>
+  </dialog>
+
+  <footer class="foot muted mono">DigiPlus NOC exercise · network, sites and vendors are invented · times in UTC unless marked IST</footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>
