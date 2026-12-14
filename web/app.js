@@ -52,6 +52,9 @@ async function boot() {
     renderRuns();
     wireControls();
     await loadRun();
+    // Deep link for handover notes: /#cell=MH2701-3 opens that cell straight away.
+    const m = location.hash.match(/^#cell=([A-Za-z0-9-]+)$/);
+    if (m) openCell(m[1]);
   } catch (e) {
     $("#answers").innerHTML = `<div class="empty">Could not reach the API: ${esc(e.message)}</div>`;
   }

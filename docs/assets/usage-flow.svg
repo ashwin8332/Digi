@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+  <title id="t">How to use the NOC handover console</title>
+  <desc id="d">Setup: get the data, run the pipeline, verify, start the console. On shift: read the answers, see what broke last night, scan the map, open a cell for evidence, hand over. A change request re-runs the pipeline with one flag.</desc>
+  <defs>
+    <style>
+      .h { font: 700 15px "Segoe UI", Helvetica, Arial, sans-serif; fill: #111; }
+      .s { font: 700 12px "Segoe UI", Helvetica, Arial, sans-serif; fill: #111; letter-spacing: .08em; }
+      .m { font: 12.5px Consolas, "JetBrains Mono", Menlo, monospace; fill: #111; }
+      .p { font: 13px "Segoe UI", Helvetica, Arial, sans-serif; fill: #3b382f; }
+      .n { font: 700 14px Consolas, Menlo, monospace; }
+      .box { fill: #fff; stroke: #111; stroke-width: 3; }
+      .sh { fill: #111; }
+      .arrow { stroke: #111; stroke-width: 3; fill: none; marker-end: url(#a); }
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#111"/>
+    </marker>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect width="24" height="24" fill="#fffbea"/><path d="M24 0V24" stroke="#f1ead0"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="640" fill="url(#grid)"/>
+
+  <!-- section labels -->
+  <rect x="20" y="18" width="250" height="30" fill="#14286b" stroke="#111" stroke-width="3"/>
+  <text x="34" y="38" class="s" style="fill:#fffbea">ONCE · SET UP &amp; VERIFY</text>
+  <rect x="160" y="252" width="250" height="30" fill="#14286b" stroke="#111" stroke-width="3"/>
+  <text x="174" y="272" class="s" style="fill:#fffbea">EVERY SHIFT · INVESTIGATE</text>
+
+  <!-- Row 1: 4 boxes, w=260, gap=46, y=64 -->
+  <g transform="translate(20,64)">
+    <rect x="6" y="6" width="260" height="140" class="sh"/><rect width="260" height="140" class="box"/>
+    <rect width="260" height="34" fill="#ffd23f" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">01</text><text x="46" y="23" class="h">Get the data</text>
+    <text x="14" y="62" class="m">data/kpi_5min.csv</text>
+    <text x="14" y="82" class="m">data/cells.csv</text>
+    <text x="14" y="102" class="m">data/maintenance.csv</text>
+    <text x="14" y="126" class="p">Already in the repo.</text>
+  </g>
+  <path d="M286 134 H326" class="arrow"/>
+  <g transform="translate(326,64)">
+    <rect x="6" y="6" width="260" height="140" class="sh"/><rect width="260" height="140" class="box"/>
+    <rect width="260" height="34" fill="#4d96ff" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">02</text><text x="46" y="23" class="h">Run the pipeline</text>
+    <text x="14" y="62" class="m">python -m noc.pipeline</text>
+    <text x="14" y="86" class="p">Streams 279k rows through</text>
+    <text x="14" y="104" class="p">4 workers in about 1 second.</text>
+    <text x="14" y="126" class="p">Prints A1–A5.</text>
+  </g>
+  <path d="M592 134 H632" class="arrow"/>
+  <g transform="translate(632,64)">
+    <rect x="6" y="6" width="260" height="140" class="sh"/><rect width="260" height="140" class="box"/>
+    <rect width="260" height="34" fill="#3ddc84" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">03</text><text x="46" y="23" class="h">Verify</text>
+    <text x="14" y="62" class="m">python -m unittest ...</text>
+    <text x="14" y="82" class="m">python -m noc.audit</text>
+    <text x="14" y="102" class="m">python tests/oracle.py</text>
+    <text x="14" y="126" class="p">29 tests · 0 audit failures</text>
+  </g>
+  <path d="M898 134 H938" class="arrow"/>
+  <g transform="translate(938,64)">
+    <rect x="6" y="6" width="236" height="140" class="sh"/><rect width="236" height="140" class="box"/>
+    <rect width="236" height="34" fill="#ff6b9d" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">04</text><text x="46" y="23" class="h">Open the console</text>
+    <text x="14" y="62" class="m">python -m noc.serve</text>
+    <text x="14" y="86" class="p">http://127.0.0.1:8000</text>
+    <text x="14" y="108" class="p">No login. Every JSON reply</text>
+    <text x="14" y="126" class="p">carries handover_ref.</text>
+  </g>
+
+  <!-- connector down to row 2 -->
+  <path d="M1056 214 V236 H130 V290" class="arrow"/>
+
+  <!-- Row 2: 5 boxes, w=210, gap=27, y=300 -->
+  <g transform="translate(20,300)">
+    <rect x="6" y="6" width="210" height="150" class="sh"/><rect width="210" height="150" class="box"/>
+    <rect width="210" height="34" fill="#fff3b0" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">05</text><text x="46" y="23" class="h">Read the answers</text>
+    <text x="14" y="62" class="p">A1 readings · A2 GB</text>
+    <text x="14" y="82" class="p">A3 unplanned · A4 PRB</text>
+    <text x="14" y="102" class="p">A5 sleeping cells</text>
+    <text x="14" y="130" class="p">Top of the page.</text>
+  </g>
+  <path d="M236 375 H257" class="arrow"/>
+  <g transform="translate(257,300)">
+    <rect x="6" y="6" width="210" height="150" class="sh"/><rect width="210" height="150" class="box"/>
+    <rect width="210" height="34" fill="#ffd6d3" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">06</text><text x="46" y="23" class="h">What broke</text>
+    <text x="14" y="62" class="p">Filter: Last night ·</text>
+    <text x="14" y="82" class="p">Unplanned · Planned · All</text>
+    <text x="14" y="102" class="p">Times in UTC and IST,</text>
+    <text x="14" y="122" class="p">cells down, ticket.</text>
+  </g>
+  <path d="M473 375 H494" class="arrow"/>
+  <g transform="translate(494,300)">
+    <rect x="6" y="6" width="210" height="150" class="sh"/><rect width="210" height="150" class="box"/>
+    <rect width="210" height="34" fill="#d7e7ff" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">07</text><text x="46" y="23" class="h">Scan the map</text>
+    <text x="14" y="62" class="p">480 cells × 576 slots.</text>
+    <text x="14" y="82" class="p">Status · Traffic · PRB.</text>
+    <text x="14" y="102" class="p">Click an incident to</text>
+    <text x="14" y="122" class="p">outline it; hover a pixel.</text>
+  </g>
+  <path d="M710 375 H731" class="arrow"/>
+  <g transform="translate(731,300)">
+    <rect x="6" y="6" width="210" height="150" class="sh"/><rect width="210" height="150" class="box"/>
+    <rect width="210" height="34" fill="#ffe0ec" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">08</text><text x="46" y="23" class="h">Open a cell</text>
+    <text x="14" y="62" class="p">Day 1 vs day 2 traffic,</text>
+    <text x="14" y="82" class="p">PRB and users. Link:</text>
+    <text x="14" y="104" class="m">/#cell=MH2701-3</text>
+    <text x="14" y="128" class="p">Sleeping proof here.</text>
+  </g>
+  <path d="M947 375 H968" class="arrow"/>
+  <g transform="translate(968,300)">
+    <rect x="6" y="6" width="206" height="150" class="sh"/><rect width="206" height="150" class="box"/>
+    <rect width="206" height="34" fill="#d9f7e5" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="n">09</text><text x="46" y="23" class="h">Hand over</text>
+    <text x="14" y="62" class="p">Raise tickets for the</text>
+    <text x="14" y="82" class="p">unplanned incidents and</text>
+    <text x="14" y="102" class="p">sleeping cells. Quote</text>
+    <text x="14" y="122" class="p">REF NOC-1746.</text>
+  </g>
+
+  <!-- change request branch -->
+  <g transform="translate(20,500)">
+    <rect x="6" y="6" width="1154" height="110" class="sh"/>
+    <rect width="1154" height="110" fill="#fff" stroke="#111" stroke-width="3" stroke-dasharray="10 6"/>
+    <rect width="190" height="34" fill="#111" stroke="#111" stroke-width="3"/>
+    <text x="14" y="23" class="s" style="fill:#ffd23f">CHANGE REQUEST</text>
+    <text x="212" y="24" class="p">Rules are settings, not code paths. Re-run with one flag into its own folder; the console shows a second run and A6 / A7.</text>
+    <text x="24" y="66" class="m">python -m noc.pipeline --tag change --down-max-avail 60</text>
+    <text x="24" y="90" class="m">python -m noc.pipeline --tag change --maintenance-tz-offset 0</text>
+    <path d="M560 70 H640" class="arrow"/>
+    <text x="656" y="66" class="p">out/change/report.json</text>
+    <path d="M820 70 H900" class="arrow"/>
+    <text x="916" y="66" class="p">"change" button + A6 / A7</text>
+    <text x="916" y="88" class="p">cards with the delta vs baseline</text>
+  </g>
+</svg>

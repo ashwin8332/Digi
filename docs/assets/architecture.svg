@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-labelledby="t d">
+  <title id="t">Pipeline architecture</title>
+  <desc id="d">kpi_5min.csv is read line by line by one reader process that routes rows by cell to N worker processes. Workers deduplicate, wait for the two-hour watermark, then compute traffic, availability and PRB into per-cell timelines. Detection finds incidents and sleeping cells and writes JSON that the API serves to the console.</desc>
+  <defs>
+    <style>
+      .h { font: 700 15px "Segoe UI", Helvetica, Arial, sans-serif; fill: #111; }
+      .m { font: 12px Consolas, "JetBrains Mono", Menlo, monospace; fill: #111; }
+      .p { font: 12.5px "Segoe UI", Helvetica, Arial, sans-serif; fill: #3b382f; }
+      .l { font: 700 11px Consolas, Menlo, monospace; fill: #111; }
+      .box { fill: #fff; stroke: #111; stroke-width: 3; }
+      .sh { fill: #111; }
+      .arrow { stroke: #111; stroke-width: 3; fill: none; marker-end: url(#a); }
+      .thin { stroke: #111; stroke-width: 2; fill: none; stroke-dasharray: 5 4; marker-end: url(#a); }
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="470" fill="#fffbea"/>
+
+  <!-- input file -->
+  <g transform="translate(20,150)">
+    <rect x="6" y="6" width="150" height="120" class="sh"/><rect width="150" height="120" class="box"/>
+    <rect width="150" height="30" fill="#ffd23f" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h">kpi_5min.csv</text>
+    <text x="12" y="54" class="p">279,069 rows</text>
+    <text x="12" y="74" class="p">arrival order,</text>
+    <text x="12" y="94" class="p">late + duplicate</text>
+  </g>
+  <path d="M176 210 H214" class="arrow"/>
+  <text x="180" y="200" class="l">line</text>
+
+  <!-- reader -->
+  <g transform="translate(214,120)">
+    <rect x="6" y="6" width="200" height="180" class="sh"/><rect width="200" height="180" class="box"/>
+    <rect width="200" height="30" fill="#4d96ff" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h" style="fill:#fff">Reader (1 process)</text>
+    <text x="12" y="54" class="p">checks header + fields</text>
+    <text x="12" y="76" class="m">crc32(cell_id) % N</text>
+    <text x="12" y="98" class="p">tracks newest timestamp</text>
+    <text x="12" y="120" class="m">watermark = newest-2h</text>
+    <text x="12" y="142" class="p">batches of 2,000 on</text>
+    <text x="12" y="162" class="p">bounded queues</text>
+  </g>
+
+  <!-- workers -->
+  <path d="M420 165 H470" class="arrow"/>
+  <path d="M420 210 H470" class="arrow"/>
+  <path d="M420 255 H470" class="arrow"/>
+  <g transform="translate(470,60)">
+    <rect x="22" y="22" width="230" height="250" fill="#fff" stroke="#111" stroke-width="3"/>
+    <rect x="11" y="11" width="230" height="250" fill="#fff" stroke="#111" stroke-width="3"/>
+    <rect x="6" y="6" width="230" height="250" class="sh"/><rect width="230" height="250" class="box"/>
+    <rect width="230" height="30" fill="#3ddc84" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h">Workers × N (processes)</text>
+    <text x="12" y="56" class="p">own a fixed set of cells</text>
+    <text x="12" y="76" class="p">→ no locks needed</text>
+    <text x="12" y="104" class="m">R1 highest ingest_seq</text>
+    <text x="12" y="124" class="m">R2 finalise behind wm</text>
+    <text x="12" y="144" class="m">R3 counter delta/reset</text>
+    <text x="12" y="164" class="m">R4 avail_sec, R7 PRB</text>
+    <text x="12" y="192" class="p">output: 576-slot timeline</text>
+    <text x="12" y="212" class="p">per cell, not raw rows</text>
+    <text x="12" y="236" class="p">memory ≈ 2 h of pending</text>
+  </g>
+
+  <!-- detect -->
+  <path d="M728 190 H772" class="arrow"/>
+  <text x="732" y="180" class="l">merge</text>
+  <g transform="translate(772,100)">
+    <rect x="6" y="6" width="190" height="200" class="sh"/><rect width="190" height="200" class="box"/>
+    <rect width="190" height="30" fill="#ff6b9d" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h">detect.py</text>
+    <text x="12" y="56" class="m">R5 runs ≥ 2, merge</text>
+    <text x="12" y="74" class="m">   overlaps per site</text>
+    <text x="12" y="96" class="m">R6 fully inside a</text>
+    <text x="12" y="114" class="m">   window → planned</text>
+    <text x="12" y="140" class="p">sleeping: available, idle,</text>
+    <text x="12" y="158" class="p">same slot busy on day 1,</text>
+    <text x="12" y="176" class="p">≥ 1 hour in a row</text>
+  </g>
+
+  <!-- out + serve + web -->
+  <path d="M968 200 H985 V95 H1002" class="arrow"/>
+  <g transform="translate(1002,40)">
+    <rect x="6" y="6" width="172" height="110" class="sh"/><rect width="172" height="110" class="box"/>
+    <rect width="172" height="30" fill="#fff3b0" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h">out/&lt;run&gt;/</text>
+    <text x="12" y="56" class="m">report.json</text>
+    <text x="12" y="76" class="m">timeline.json</text>
+    <text x="12" y="98" class="p">baseline | change</text>
+  </g>
+  <g transform="translate(1002,180)">
+    <rect x="6" y="6" width="172" height="110" class="sh"/><rect width="172" height="110" class="box"/>
+    <rect width="172" height="30" fill="#14286b" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h" style="fill:#fffbea">serve.py · API</text>
+    <text x="12" y="56" class="m">/api/summary …</text>
+    <text x="12" y="76" class="m">handover_ref</text>
+    <text x="12" y="98" class="p">stdlib HTTP server</text>
+  </g>
+  <g transform="translate(1002,320)">
+    <rect x="6" y="6" width="172" height="110" class="sh"/><rect width="172" height="110" class="box"/>
+    <rect width="172" height="30" fill="#ffd23f" stroke="#111" stroke-width="3"/>
+    <text x="12" y="20" class="h">web/ console</text>
+    <text x="12" y="56" class="p">answers · incidents</text>
+    <text x="12" y="76" class="p">cell map · sleeping</text>
+    <text x="12" y="98" class="p">evidence · cell view</text>
+  </g>
+  <path d="M1088 154 V176" class="arrow"/>
+  <path d="M1088 294 V316" class="arrow"/>
+
+  <!-- reference files -->
+  <g transform="translate(214,350)">
+    <rect x="6" y="6" width="470" height="70" class="sh"/><rect width="470" height="70" class="box"/>
+    <text x="12" y="26" class="h">cells.csv · maintenance.csv</text>
+    <text x="12" y="50" class="p">480 cells: vendor → PRB scale, decommission slot. 10 windows: IST → UTC.</text>
+  </g>
+  <path d="M520 350 V330" class="thin"/>
+  <path d="M690 385 H860 V306" class="thin"/>
+
+  <!-- verification -->
+  <g transform="translate(20,330)">
+    <rect x="6" y="6" width="170" height="110" class="sh"/><rect width="170" height="110" fill="#d9f7e5" stroke="#111" stroke-width="3"/>
+    <text x="12" y="26" class="h">Checked by</text>
+    <text x="12" y="50" class="m">29 unit/e2e/API</text>
+    <text x="12" y="70" class="m">noc.audit</text>
+    <text x="12" y="90" class="m">tests/oracle.py</text>
+  </g>
+</svg>
