@@ -30,7 +30,7 @@ def audit(report: dict, timeline: dict, data: Path) -> tuple[list[str], list[str
 
     # --- R1/R2 bookkeeping: every row is accounted for exactly once
     dropped = (s["duplicates_dropped"] + s["too_late"] + s["out_of_range"]
-               + s["after_decommission"] + s["unknown_cell"])
+               + s["after_decommission"] + s["unknown_cell"] + s.get("malformed", 0))
     check(s["rows"] - dropped == s["clean"] == a["A1_clean_readings"],
           f"rows {s['rows']} - dropped {dropped} = clean {s['clean']} = A1")
     check(s["too_late"] == 0, f"no row broke R2 (too_late={s['too_late']})")

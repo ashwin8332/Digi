@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
+import queue
 import sys
 import time
 import zlib
@@ -30,6 +31,33 @@ from .reference import load_cells, load_windows, parse_utc
 from .worker import worker_main
 
 DEFAULT_DATA = Path("data")
+EXPECTED_HEADER = ["ingest_seq", "ts", "cell_id", "dl_bytes_total", "prb_util",
+                   "rrc_conn", "drop_calls", "call_attempts", "avail_sec"]
+
+
+def _check_workers(procs) -> None:
+    dead = [p for p in procs if p.exitcode not in (None, 0)]
+    if dead:
+        raise RuntimeError(f"worker process exited with code {dead[0].exitcode}; aborting run")
+
+
+def _put(q, item, procs) -> None:
+    """Blocking put that gives up if a worker has died (its queue would never drain)."""
+    while True:
+        try:
+            q.put(item, timeout=1)
+            return
+        except queue.Full:
+            _check_workers(procs)
+
+
+def _get(q, procs):
+    """Blocking get that gives up if a worker died before sending its result."""
+    while True:
+        try:
+            return q.get(timeout=1)
+        except queue.Empty:
+            _check_workers(procs)
 
 
 def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
@@ -67,41 +95,54 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
     max_idx = -1
     lag = cfg.lateness_intervals
     rows = 0
+    reader_malformed = 0  # lines the reader cannot even route
 
-    with open(kpi, encoding="utf-8", newline="") as fh:
-        header = fh.readline().strip().split(",")
-        expected = ["ingest_seq", "ts", "cell_id", "dl_bytes_total", "prb_util",
-                    "rrc_conn", "drop_calls", "call_attempts", "avail_sec"]
-        if header != expected:
-            raise SystemExit(f"Unexpected header in {kpi}: {header}")
-        for line in fh:
-            if not line.strip():
-                continue
-            rows += 1
-            _, ts, cell, _ = line.split(",", 3)
-            w = route.get(cell)
-            if w is None:
-                w = route[cell] = zlib.crc32(cell.encode()) % workers
-            i = ts_idx.get(ts)
-            if i is None:
-                i = ts_idx[ts] = (int(parse_utc(ts).timestamp()) - start_epoch) // step
-            if i > max_idx:
-                max_idx = i
-            b = batches[w]
-            b.append(line)
-            if len(b) >= batch_size:
-                # Anything older than (newest - 2h) can no longer receive rows (R2).
-                in_qs[w].put((max_idx - lag - 1, b))
-                batches[w] = []
+    try:
+        with open(kpi, encoding="utf-8-sig", newline="") as fh:
+            header = fh.readline().strip().split(",")
+            if header != EXPECTED_HEADER:
+                raise SystemExit(f"Unexpected header in {kpi}: {header}")
+            for line in fh:
+                if not line.strip():
+                    continue
+                rows += 1
+                if line.count(",") != len(EXPECTED_HEADER) - 1:
+                    reader_malformed += 1
+                    continue
+                _, ts, cell, _ = line.split(",", 3)
+                i = ts_idx.get(ts)
+                if i is None:
+                    try:
+                        i = (int(parse_utc(ts).timestamp()) - start_epoch) // step
+                    except ValueError:
+                        reader_malformed += 1
+                        continue
+                    ts_idx[ts] = i
+                # Only timestamps inside the feed move the watermark: one bad
+                # future-dated row must not make every later row "too late".
+                if max_idx < i < cfg.n_intervals:
+                    max_idx = i
+                w = route.get(cell)
+                if w is None:
+                    w = route[cell] = zlib.crc32(cell.encode()) % workers
+                b = batches[w]
+                b.append(line)
+                if len(b) >= batch_size:
+                    # Anything older than (newest - 2h) can no longer receive rows (R2).
+                    _put(in_qs[w], (max_idx - lag - 1, b), procs)
+                    batches[w] = []
 
-    for w in range(workers):
-        if batches[w]:
-            in_qs[w].put((max_idx - lag - 1, batches[w]))
-        in_qs[w].put(None)
-
-    parts = [out_q.get() for _ in range(workers)]
-    for p in procs:
-        p.join()
+        for w in range(workers):
+            if batches[w]:
+                _put(in_qs[w], (max_idx - lag - 1, batches[w]), procs)
+            _put(in_qs[w], None, procs)
+        parts = [_get(out_q, procs) for _ in range(workers)]
+        for p in procs:
+            p.join()
+    finally:
+        for p in procs:
+            if p.is_alive():
+                p.terminate()
     elapsed = time.perf_counter() - t0
 
     merged_cells: dict[str, dict] = {}
@@ -110,6 +151,8 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
         merged_cells.update(part["cells"])
         for k, v in part["stats"].items():
             stats[k] = stats.get(k, 0) + v
+    stats["rows"] = rows
+    stats["malformed"] = stats.get("malformed", 0) + reader_malformed
 
     report = build_report(merged_cells, stats, cells, windows, cfg)
     report["metrics"] = {

@@ -19,12 +19,25 @@ MISSING = -1
 SEQ, TS, CELL, BYTES, PRB, RRC, DROPS, ATTEMPTS, AVAIL = range(9)
 
 
+@dataclass(frozen=True, slots=True)
+class Reading:
+    seq: int
+    ts: str
+    cell: str
+    bytes: int
+    prb: float | None
+    users: int
+    drops: int
+    attempts: int
+    avail: int
+
+
 @dataclass
 class CellState:
     n: int
     prb_scale: float
     decom_idx: int | None
-    pending: dict[int, tuple[int, list[str]]] = field(default_factory=dict)
+    pending: dict[int, Reading] = field(default_factory=dict)
     last_bytes: int | None = None
     avail: list[int] = field(init=False)
     traffic: list[int] = field(init=False)
@@ -50,7 +63,8 @@ class Stats:
     out_of_range: int = 0            # timestamp outside the 48 h feed
     after_decommission: int = 0
     unknown_cell: int = 0
-    clean: int = 0                   # A1
+    malformed: int = 0               # wrong field count, non-numeric or out-of-range values
+    clean: int = 0                  # A1
     traffic_bytes: int = 0           # A2
     prb_sum: float = 0.0             # A4
     prb_n: int = 0
@@ -91,15 +105,47 @@ class CellProcessor:
         return st
 
     # -- ingest ------------------------------------------------------------
-    def add_line(self, line: str) -> None:
+    @staticmethod
+    def parse(line: str) -> Reading | None:
+        """Validate and convert one CSV line. None means the line is malformed.
+
+        Validating here, before R1, matters: a broken row must never win a
+        duplicate contest against a good one just because its ingest_seq is higher.
+        """
         f = line.rstrip("\r\n").split(",")
+        if len(f) != 9:
+            return None
+        try:
+            r = Reading(
+                seq=int(f[SEQ]), ts=f[TS], cell=f[CELL], bytes=int(f[BYTES]),
+                prb=float(f[PRB]) if f[PRB] else None,
+                users=int(f[RRC]) if f[RRC] else MISSING,
+                drops=int(f[DROPS]) if f[DROPS] else MISSING,
+                attempts=int(f[ATTEMPTS]) if f[ATTEMPTS] else MISSING,
+                avail=int(f[AVAIL]),
+            )
+        except ValueError:
+            return None
+        if r.bytes < 0 or not 0 <= r.avail <= 300:
+            return None
+        return r
+
+    def add_line(self, line: str) -> None:
         s = self.stats
         s.rows += 1
-        st = self.state(f[CELL])
+        r = self.parse(line)
+        if r is None:
+            s.malformed += 1
+            return
+        st = self.state(r.cell)
         if st is None:
             s.unknown_cell += 1
             return
-        idx = self.ts_index(f[TS])
+        try:
+            idx = self.ts_index(r.ts)
+        except ValueError:
+            s.malformed += 1
+            return
         if not 0 <= idx < self.n:
             s.out_of_range += 1
             return
@@ -109,14 +155,13 @@ class CellProcessor:
         if idx <= self.final_upto:
             s.too_late += 1
             return
-        seq = int(f[SEQ])
         prev = st.pending.get(idx)
         if prev is None:
-            st.pending[idx] = (seq, f)
+            st.pending[idx] = r
         else:
             s.duplicates_dropped += 1          # R1: highest ingest_seq wins
-            if seq > prev[0]:
-                st.pending[idx] = (seq, f)
+            if r.seq > prev.seq:
+                st.pending[idx] = r
 
     # -- finalise ----------------------------------------------------------
     def advance(self, watermark_idx: int) -> None:
@@ -128,13 +173,13 @@ class CellProcessor:
                 continue
             ready = sorted(i for i in st.pending if i <= watermark_idx)
             for idx in ready:
-                self._finalise(st, idx, st.pending.pop(idx)[1])
+                self._finalise(st, idx, st.pending.pop(idx))
         self.final_upto = watermark_idx
 
-    def _finalise(self, st: CellState, idx: int, f: list[str]) -> None:
+    def _finalise(self, st: CellState, idx: int, r: Reading) -> None:
         s = self.stats
         s.clean += 1
-        b = int(f[BYTES])
+        b = r.bytes
         if st.last_bytes is None:
             vol = 0                                  # R3: first reading counts as zero
         elif b >= st.last_bytes:
@@ -146,15 +191,15 @@ class CellProcessor:
         st.traffic[idx] = vol
         s.traffic_bytes += vol
 
-        if f[PRB] != "":                             # R7: empty values left out
-            p = float(f[PRB]) * st.prb_scale
+        if r.prb is not None:                        # R7: empty values left out
+            p = r.prb * st.prb_scale
             st.prb[idx] = p
             s.prb_sum += p
             s.prb_n += 1
-        st.avail[idx] = int(f[AVAIL])
-        st.users[idx] = int(f[RRC]) if f[RRC] else MISSING
-        st.drops[idx] = int(f[DROPS]) if f[DROPS] else MISSING
-        st.attempts[idx] = int(f[ATTEMPTS]) if f[ATTEMPTS] else MISSING
+        st.avail[idx] = r.avail
+        st.users[idx] = r.users
+        st.drops[idx] = r.drops
+        st.attempts[idx] = r.attempts
 
     def result(self) -> dict:
         self.advance(self.n)  # end of stream: everything left is final
