@@ -100,7 +100,9 @@ class IncidentRules(unittest.TestCase):
         self.assertEqual(down_runs(a, CFG), [(30, 32)])
 
     def test_r5_overlapping_cells_on_site_merge(self):
-        a1 = [300] * CFG.n_intervals; a2 = list(a1); a3 = list(a1)
+        a1 = [300] * CFG.n_intervals
+        a2 = list(a1)
+        a3 = list(a1)
         a1[10:14] = [0] * 4
         a2[12:16] = [0] * 4            # overlaps a1 -> same incident
         a3[40:42] = [0] * 2            # separate in time -> new incident
@@ -136,8 +138,10 @@ class SleepingRules(unittest.TestCase):
         self.assertEqual([s["cell_id"] for s in found], ["S-1"])
 
     def test_down_cell_is_not_asleep(self):
-        t = [100_000_000] * CFG.n_intervals; a = [300] * CFG.n_intervals
-        t[300:330] = [0] * 30; a[300:330] = [0] * 30
+        t = [100_000_000] * CFG.n_intervals
+        a = [300] * CFG.n_intervals
+        t[300:330] = [0] * 30
+        a[300:330] = [0] * 30
         cells = {"S-1": cell("S-1", "S")}
         self.assertEqual(find_sleeping({"S-1": tl(a, t)}, cells, CFG), [])
 

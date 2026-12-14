@@ -184,6 +184,6 @@ The same design carries over to a real NOC almost directly. Real networks have 1
 
 - The baseline for sleeping cells is one day, because only two days of data exist.
 - Thresholds were chosen by looking at this dataset. They are settings, and the result held under a much looser check.
-- Scaling from 1 to 4 workers is about 2.2×, not 4×, because a single reader does the I/O and routing. In production the broker's partitions remove that bottleneck.
+- Scaling from 1 to 4 workers is about 3×, not 4×, because a single reader does the I/O and routing. In production the broker's partitions remove that bottleneck.
 - The console reads results after a run. The `/live` page streams one run at a time from a file, which shows the flow but is not an endless feed.
 - A feed is assumed to be 48 h of 5-minute slots. The start date and PRB units are detected from the data; the length is a setting.

@@ -278,15 +278,20 @@ reading, routing, worker processing and collecting results. Process start-up
 
 | Workers | Median rows/s | Range over 5 runs |
 |---:|---:|---|
-| 1 | 118,786 | 78k – 183k |
-| 4 | 258,924 | 244k – 269k |
+| 1 | 86,015 | 68k – 113k |
+| 4 | 256,887 | 226k – 281k |
 
-That is about **2.2× faster with 4 workers**. Measured on a 12-thread Intel
+That is about **3.0× faster with 4 workers**. Measured on a 12-thread Intel
 laptop (Windows 11, Python 3.13) with a browser and the console server open, so
-single-worker runs vary. The numbers include full validation of every row;
-before that was added, single runs reached about 260k (1 worker) and 650k
-(4 workers). Scaling is below 4× because a single reader does the file I/O,
-routing and pickling, and that becomes the limit.
+single-worker runs vary.
+
+The numbers include full validation of every row, and keeping each slot's
+`ingest_seq` and raw counter so late rows can be merged later. Before
+validation was added, single runs reached about 260k (1 worker) and 650k
+(4 workers).
+
+Scaling is below 4× because a single reader does the file I/O, routing and
+pickling, and that becomes the limit.
 
 ## Change request
 

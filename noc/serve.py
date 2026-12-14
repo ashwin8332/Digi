@@ -22,11 +22,11 @@ Every JSON document carries the top-level field "handover_ref" (output contract)
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import mimetypes
 import re
 from functools import lru_cache
-from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -253,10 +253,8 @@ def main() -> None:
     srv.daemon_threads = True   # open live streams must not block Ctrl+C
     print(f"NOC console on http://{a.host}:{a.port}  live runs on http://{a.host}:{a.port}/live"
           "  (Ctrl+C to stop)")
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
 
 
 if __name__ == "__main__":

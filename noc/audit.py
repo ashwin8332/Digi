@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 from .config import Config
@@ -69,7 +70,7 @@ def audit(report: dict, timeline: dict, data: Path) -> tuple[list[str], list[str
 
     touching = []
     incs = sorted(report["incidents"], key=lambda x: (x["site_id"], x["start_idx"]))
-    for p, q in zip(incs, incs[1:]):
+    for p, q in pairwise(incs):
         if p["site_id"] == q["site_id"] and p["end_idx"] == q["start_idx"]:
             touching.append(f"{p['id']}+{q['id']}")
     notes.append(f"NOTE same-site incidents that touch end-to-start (not merged): {len(touching)} {touching}")

@@ -7,7 +7,8 @@ Per cell the worker keeps only a small buffer of *pending* intervals (at most
 ~2 hours' worth, because of R2). When the reader's watermark passes an interval,
 the interval can no longer change, so it is *finalised*: duplicates are already
 resolved (R1), traffic is computed from the running counter in time order (R3),
-raw PRB is stored (R7 scaling happens once the vendor units are known) and the reading is written into a fixed 576-slot timeline.
+raw PRB is stored (R7 scaling happens once the vendor units are known) and
+the reading is written into a fixed 576-slot timeline.
 """
 from __future__ import annotations
 

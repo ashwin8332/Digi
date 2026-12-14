@@ -11,7 +11,12 @@ from detect.py when the stream ends, exactly as for a normal run.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
+import threading
+import time
+import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -73,7 +78,7 @@ class LiveTracker:
         for st in self.worker_stats:
             for k in COUNTERS:
                 totals[k] += st.get(k, 0)
-        finals = [f for f in self.worker_final]
+        finals = self.worker_final
         return {
             "phase": "streaming",
             "rows": rows,
@@ -101,12 +106,6 @@ class LiveTracker:
 # ---------------------------------------------------------------------------
 # Datasets and the background live run (used by serve.py)
 # ---------------------------------------------------------------------------
-import json  # noqa: E402
-import re  # noqa: E402
-import threading  # noqa: E402
-import time  # noqa: E402
-import traceback  # noqa: E402
-
 FILES = ("kpi_5min.csv", "cells.csv", "maintenance.csv")
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 MAX_UPLOAD = 600 * 1024 * 1024      # bytes per file
