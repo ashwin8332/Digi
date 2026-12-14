@@ -7,7 +7,7 @@ DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjo
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-14286b?style=flat&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-none%20(stdlib)-111111?style=flat" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-37%20passing-3ddc84?style=flat" alt="37 tests passing">
+  <img src="https://img.shields.io/badge/tests-42%20passing-3ddc84?style=flat" alt="42 tests passing">
   <img src="https://img.shields.io/badge/audit-0%20failures-3ddc84?style=flat" alt="Audit 0 failures">
   <img src="https://img.shields.io/badge/workers-1%20%E2%86%92%204-4d96ff?style=flat" alt="1 to 4 workers">
   <img src="https://img.shields.io/badge/handover__ref-NOC--1746-ffd23f?style=flat" alt="handover_ref NOC-1746">
@@ -67,7 +67,7 @@ Requirements: Python 3.10 or newer. Nothing else.
 ```bash
 python -m noc.pipeline --workers 1           # single worker
 python -m noc.bench                          # rows/s with 1 and 4 workers (median of 5)
-python -m unittest discover -s tests -t .    # 37 tests: rules, end-to-end, API, bad input, other datasets, live
+python -m unittest discover -s tests -t .    # 42 tests: rules, end-to-end, API, bad input, other datasets, live, change request
 python -m noc.audit                          # check the output against the brief
 python tests/oracle.py data                  # independent naive implementation, cross-checks A1–A4
 ```
@@ -177,11 +177,12 @@ mode, so an outage always looks the same. Open a mode directly with
 | A3 | Unplanned incidents (R4, R5, R6) | **18** (24 incidents, 6 planned) |
 | A4 | Mean PRB, % (R7, two decimals) | **42.15** |
 | A5 | Sleeping cells | **MH1802-2,MH2701-3,MH3779-3,MH4986-1** |
-| A6 | Total traffic after the change, GB | *waiting for the change request to unlock* |
-| A7 | Unplanned incidents after the change | *waiting for the change request to unlock* |
+| A6 | Total traffic after the change, GB | **72682.17** |
+| A7 | Unplanned incidents after the change | **14** (20 incidents, 6 planned) |
 
 A1–A4 are cross-checked by `tests/oracle.py`, a separate, deliberately naive
 implementation that loads everything into memory. It gets the same numbers.
+A6 and A7 are checked three ways (see [Change request](#change-request)).
 
 ## How it works
 
@@ -304,7 +305,78 @@ python -m noc.pipeline --tag change --feed-start 2026-12-07T00:00:00Z
 The console then shows a **change** run button and **A6 / A7** cards with the
 difference from baseline.
 
-*(To be filled in once the change request is unlocked: what it asked, the flag used, A6, A7.)*
+### What was asked
+
+1. **Late rows.** A collector was offline and sent what it held: `kpi_late.csv`
+   (99 rows, saved as `data/kpi_late.csv`). The rows are more than 2 hours late.
+   Some fill gaps, some replace readings (R1 still applies).
+2. **New rule.** An incident needs **3** down intervals in a row, not 2.
+
+The brief also asks: *try not to re-read the whole feed.*
+
+### How it was applied, without re-reading the feed
+
+Every run now saves `out/<run>/state.json.gz`: for each cell and 5-minute slot,
+the winning `ingest_seq` and the raw reading. That is about 5 MB, compared
+with 18.7 MB of feed. The late file is streamed line by line into that state:
+
+- **empty slot:** the late row fills it;
+- **filled slot:** the late row replaces the reading only if its `ingest_seq`
+  is higher (R1);
+- unknown cells, rows after decommission and malformed rows are dropped as before.
+
+Then:
+
+- R3 traffic is recomputed from the raw counters in time order, so a filled
+  gap or a replaced counter changes the volumes next to it;
+- detection runs with `min_down_run = 3`.
+
+```bash
+python -m noc.pipeline                                                  # baseline, saves its state
+python -m noc.pipeline --tag change --late data/kpi_late.csv --min-down-run 3
+```
+
+```
+[change] 99 late rows merged into 'baseline' in ~2s: 72 filled a gap, 27 replaced a reading (R1), 0 lost on R1, 0 dropped
+```
+
+Every late `ingest_seq` (1,063,525+) is higher than any in the main feed
+(max 1,060,841), so all 27 collisions go to the late row.
+
+### Result
+
+| | Baseline | After the change |
+|---|---:|---:|
+| Clean readings | 273,568 | 273,640 |
+| Total traffic, GB | 72,672.15 | **72,682.17** (A6, +10.02) |
+| Incidents (unplanned + planned) | 24 (18 + 6) | 20 (**14** + 6) (A7) |
+
+Why A7 is 14:
+
+- R5 = 3 removes five 2-interval unplanned incidents (MH1621, MH4317,
+  MH6128, MH8731, MH6206): 18 → 13.
+- The late rows fill the gaps in a new outage at **MH2879**, 12-08 14:30–15:10
+  UTC. All three cells were down and the site has no maintenance window:
+  13 → **14**.
+
+### How it was checked
+
+A6/A7 come out the same three independent ways:
+
+| Path | A6 | A7 |
+|---|---:|---:|
+| Late rows merged into the saved state (what the CLI does) | 72682.17 | 14 |
+| Full re-read of feed + late rows through the streaming pipeline, no R2 cut-off | 72682.17 | 14 |
+| `python tests/oracle.py data --late data/kpi_late.csv --min-run 3` (naive, in memory) | 72682.17 | 14 |
+
+`tests/test_change.py` proves the same equivalence on a hand-built feed:
+- filled, replaced, lost-on-R1, after-decommission, unknown and malformed late
+  rows are each counted correctly;
+- an empty late file reproduces the baseline exactly;
+- both changes are needed for its incident to appear.
+
+`python -m noc.audit --run change` reports 0 failures. In the console, A6/A7
+appear as cards and the **change** button shows the full change run.
 
 ## API
 
@@ -348,6 +420,7 @@ curl -s http://127.0.0.1:8000/api/incidents?planned=0
 | `tests/test_api.py` (6) | `handover_ref` on every response, filters, JSON 404s, no path traversal |
 | `tests/test_robustness.py` (4) | malformed lines, a future-dated row, a BOM and a dead worker are handled |
 | `tests/test_other_dataset.py` (4) | the same feed moved to March 2027 with the PRB units swapped gives the same answers; start date and ratio vendor are detected |
+| `tests/test_change.py` (5) | late rows merged into the saved state equal a full re-read of feed + late rows; R1 on late rows; empty late file = baseline |
 | `tests/test_live.py` (4) | progress snapshots; upload rejects bad names and files; a dataset uploaded over HTTP runs and streams to its answers |
 | `tests/oracle.py` | an independent naive implementation agrees on A1–A4 |
 | `python -m noc.audit` | invariants on the real output + whether other rule readings would change A3 |
@@ -382,6 +455,7 @@ noc/config.py      every rule knob (R1–R7, sleeping thresholds)
 noc/reference.py   cells.csv and maintenance.csv (IST → UTC)
 noc/worker.py      per-cell state: validation, R1, R2, R3, R4, R7 (runs in worker processes)
 noc/pipeline.py    reader, routing, watermark, feed-start and PRB-unit detection, CLI
+noc/late.py        change request: merge late rows into a saved run, redo R3, re-detect
 noc/live.py        live snapshots, dataset folders, background runs for /live
 noc/make_sample.py builds a second dataset (dates moved, PRB units swapped) for testing
 noc/detect.py      incidents (R5, R6), sleeping cells, report

@@ -46,6 +46,8 @@ class CellState:
     users: list[int] = field(init=False)
     drops: list[int] = field(init=False)
     attempts: list[int] = field(init=False)
+    seq: list[int] = field(init=False)       # winning ingest_seq per slot (R1), kept for late rows
+    bytes: list[int] = field(init=False)     # raw counter per slot, so R3 can be redone
 
     def __post_init__(self) -> None:
         self.avail = [MISSING] * self.n
@@ -54,6 +56,8 @@ class CellState:
         self.users = [MISSING] * self.n
         self.drops = [MISSING] * self.n
         self.attempts = [MISSING] * self.n
+        self.seq = [MISSING] * self.n
+        self.bytes = [MISSING] * self.n
 
 
 @dataclass
@@ -195,6 +199,8 @@ class CellProcessor:
             vol = b                                  # R3: counter restarted
             s.resets += 1
         st.last_bytes = b
+        st.seq[idx] = r.seq
+        st.bytes[idx] = b
         st.traffic[idx] = vol
         s.traffic_bytes += vol
 
@@ -224,7 +230,8 @@ class CellProcessor:
             "prb_vendor": self.prb_vendor,
             "cells": {
                 cid: {"avail": st.avail, "traffic": st.traffic, "prb": st.prb,
-                      "users": st.users, "drops": st.drops, "attempts": st.attempts}
+                      "users": st.users, "drops": st.drops, "attempts": st.attempts,
+                      "seq": st.seq, "bytes": st.bytes}
                 for cid, st in self.cells.items()
             },
         }

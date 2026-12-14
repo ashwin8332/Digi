@@ -97,14 +97,51 @@ def ratio_vendors(prb_vendor: dict[str, list[float]]) -> tuple[str, ...]:
     return tuple(sorted(v for v, (_, n, mx) in prb_vendor.items() if n and mx <= 1.0))
 
 
+def cell_meta(cells: dict, cfg: Config, start_epoch: int) -> dict[str, tuple[str, int | None]]:
+    """What a worker needs to know about a cell: vendor and decommission slot."""
+    meta: dict[str, tuple[str, int | None]] = {}
+    for c in cells.values():
+        dec = None
+        if cfg.drop_after_decommission and c.decommissioned_at is not None:
+            # first slot that starts at or after the decommission time
+            secs = int(c.decommissioned_at.timestamp()) - start_epoch
+            dec = -(-secs // cfg.interval_sec)
+        meta[c.cell_id] = (c.vendor, dec)
+    return meta
+
+
+def finish(merged_cells: dict, stats: dict, prb_vendor: dict, cells: dict, windows: list,
+           cfg: Config) -> dict:
+    """R7 units, then detection. Does not modify merged_cells (it may be saved as state)."""
+    # Now that every PRB value has been seen, decide which vendors send a ratio.
+    if cfg.prb_ratio_vendors is None:
+        cfg = replace(cfg, prb_ratio_vendors=ratio_vendors(prb_vendor))
+    ratio = set(cfg.prb_ratio_vendors)
+    stats["prb_sum"] = sum(sm * (100.0 if v in ratio else 1.0) for v, (sm, _, _) in prb_vendor.items())
+    scaled = {}
+    for cid, tl in merged_cells.items():
+        c = cells.get(cid)
+        if c is not None and c.vendor in ratio:
+            tl = {**tl, "prb": [p * 100.0 if p >= 0 else p for p in tl["prb"]]}
+        scaled[cid] = tl
+    report = build_report(scaled, stats, cells, windows, cfg)
+    report["prb_units"] = {v: {"max_raw": round(mx, 4), "values": int(n),
+                               "unit": "ratio 0-1 (x100)" if v in ratio else "percent"}
+                           for v, (_, n, mx) in sorted(prb_vendor.items())}
+    return report
+
+
 def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
         workers: int = 4, batch_size: int = 2000, queue_depth: int = 32,
-        progress: Callable[[dict], None] | None = None, pace: int | None = None) -> dict:
+        progress: Callable[[dict], None] | None = None, pace: int | None = None,
+        keep_state: bool = False) -> dict:
     """Stream the feed and build the report.
 
     progress: optional callback, called about four times a second with a live
               snapshot (used by the /live page). None keeps the fast path.
     pace:     optional cap in rows per second, to watch a run at human speed.
+    keep_state: also return report["state"]: every cell's clean readings (raw),
+              so late rows can be applied later without re-reading the feed.
     """
     if cfg.feed_start is None:
         cfg = replace(cfg, feed_start=detect_feed_start(kpi, cfg.interval_sec))
@@ -114,15 +151,7 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
     step = cfg.interval_sec
     live = progress is not None
 
-    # What each worker needs to know about a cell: vendor and decommission slot.
-    meta: dict[str, tuple[str, int | None]] = {}
-    for c in cells.values():
-        dec = None
-        if cfg.drop_after_decommission and c.decommissioned_at is not None:
-            # first slot that starts at or after the decommission time
-            secs = int(c.decommissioned_at.timestamp()) - start_epoch
-            dec = -(-secs // step)
-        meta[c.cell_id] = (c.vendor, dec)
+    meta = cell_meta(cells, cfg, start_epoch)
 
     ctx = mp.get_context("spawn")
     in_qs = [ctx.Queue(maxsize=queue_depth) for _ in range(workers)]
@@ -241,20 +270,7 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
     stats["rows"] = rows
     stats["malformed"] = stats.get("malformed", 0) + reader_malformed
 
-    # R7: now that every PRB value has been seen, decide which vendors send a ratio.
-    if cfg.prb_ratio_vendors is None:
-        cfg = replace(cfg, prb_ratio_vendors=ratio_vendors(prb_vendor))
-    ratio = set(cfg.prb_ratio_vendors)
-    stats["prb_sum"] = sum(sm * (100.0 if v in ratio else 1.0) for v, (sm, _, _) in prb_vendor.items())
-    for cid, tl in merged_cells.items():
-        c = cells.get(cid)
-        if c is not None and c.vendor in ratio:
-            tl["prb"] = [p * 100.0 if p >= 0 else p for p in tl["prb"]]
-
-    report = build_report(merged_cells, stats, cells, windows, cfg)
-    report["prb_units"] = {v: {"max_raw": round(mx, 4), "values": int(n),
-                               "unit": "ratio 0-1 (x100)" if v in ratio else "percent"}
-                           for v, (_, n, mx) in sorted(prb_vendor.items())}
+    report = finish(merged_cells, dict(stats), prb_vendor, cells, windows, cfg)
     report["metrics"] = {
         "workers": workers,
         "rows": rows,
@@ -262,6 +278,9 @@ def run(kpi: Path, cells_path: Path, maint_path: Path, cfg: Config,
         "rows_per_sec": round(rows / elapsed) if elapsed else None,
         "batch_size": batch_size,
     }
+    if keep_state:
+        report["state"] = {"feed_start": cfg.feed_start.isoformat(), "stats": stats,
+                           "cells": merged_cells}
     if live:
         final = tracker.snapshot(rows, max_idx, elapsed)
         final["phase"] = "detecting"
@@ -305,6 +324,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--feed-start", help="UTC start of the 48 h feed, e.g. 2026-12-07T00:00:00Z "
                                          "(default: detected from the data)")
     ap.add_argument("--min-down-run", type=int, help="R5: min consecutive down slots")
+    # Late delivery (change request): merge into a saved run instead of re-reading the feed
+    ap.add_argument("--late", type=Path, help="late rows to apply to the saved state of --from-run")
+    ap.add_argument("--from-run", default="baseline", help="run whose saved state --late is applied to")
     a = ap.parse_args(argv)
 
     kpi = a.kpi or a.data / "kpi_5min.csv"
@@ -315,17 +337,43 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"Missing input file: {p}")
 
     cfg = config_from_args(a)
-    report = run(kpi, cells, maint, cfg, workers=a.workers, batch_size=a.batch_size)
+    if a.late is not None:
+        from .late import STATE_FILE, apply_late_and_report, load_state
+        src = a.out / a.from_run / STATE_FILE
+        if not src.exists():
+            sys.exit(f"Missing {src}. Run first: python -m noc.pipeline --tag {a.from_run}")
+        if not a.late.exists():
+            sys.exit(f"Missing late file: {a.late}")
+        t0 = time.perf_counter()
+        report = apply_late_and_report(load_state(src), a.late, cells, maint, cfg, keep_state=True)
+        secs = time.perf_counter() - t0
+        late = report["stats"]["late"]
+        report["metrics"] = {"mode": f"late rows merged into saved state of '{a.from_run}'",
+                             "late_file": str(a.late), "rows": late["rows"], "seconds": round(secs, 3),
+                             "workers": 0, "rows_per_sec": None, "batch_size": None}
+    else:
+        report = run(kpi, cells, maint, cfg, workers=a.workers, batch_size=a.batch_size,
+                     keep_state=True)
 
     out = a.out / a.tag
     out.mkdir(parents=True, exist_ok=True)
     timeline = report.pop("timeline")
+    state = report.pop("state")
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     (out / "timeline.json").write_text(json.dumps(timeline, separators=(",", ":")), encoding="utf-8")
+    from .late import STATE_FILE, save_state
+    save_state(out / STATE_FILE, state)      # lets a late delivery skip re-reading the feed
 
     m, ans = report["metrics"], report["answers"]
-    print(f"[{a.tag}] {m['rows']:,} rows in {m['seconds']}s with {m['workers']} worker(s) "
-          f"= {m['rows_per_sec']:,} rows/s")
+    if a.late is not None:
+        late = report["stats"]["late"]
+        print(f"[{a.tag}] {late['rows']} late rows merged into '{a.from_run}' in {m['seconds']}s: "
+              f"{late['filled']} filled a gap, {late['replaced']} replaced a reading (R1), "
+              f"{late['lost_r1']} lost on R1, "
+              f"{late['malformed'] + late['unknown_cell'] + late['out_of_range'] + late['after_decommission']} dropped")
+    else:
+        print(f"[{a.tag}] {m['rows']:,} rows in {m['seconds']}s with {m['workers']} worker(s) "
+              f"= {m['rows_per_sec']:,} rows/s")
     for k, v in ans.items():
         print(f"  {k}: {v}")
     print(f"  -> {out}/report.json")

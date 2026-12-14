@@ -7,7 +7,7 @@ with where it is built and how it was checked.
 Re-run all checks:
 
 ```
-python -m unittest discover -s tests -t .   # 37 tests
+python -m unittest discover -s tests -t .   # 42 tests
 python -m noc.pipeline && python -m noc.audit
 python tests/oracle.py data
 ```
@@ -85,7 +85,7 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 | 5.6 | README: what you cut | "What I cut" | | ✅ |
 | 5.7 | README: rows per second with 1 and 4 workers | "Performance" (`python -m noc.bench`, median of 5) | | ✅ |
 | 5.8 | Pipeline streams, uses workers, measured | see 3.1–3.3 and `noc/bench.py` | | ✅ |
-| 5.9 | Change request handled | every rule is a config field + CLI flag; `--tag change` gives A6/A7 in the console | the change request itself is still locked | ⏳ |
+| 5.9 | Change request handled | late rows merged into the saved state (`noc/late.py`, no re-read of the feed) + `--min-down-run 3`; A6/A7 cards in the console | three independent paths agree (merge, full re-read, naive oracle); `tests/test_change.py`; audit 0 failures | ✅ |
 | 5.10 | Runs from the README | fresh clone → `python -m noc.pipeline` → same answers | | ✅ |
 | 5.11 | Code you can explain | `docs/HOW_IT_WORKS.md`, comments on every module | | ✅ |
 
@@ -116,7 +116,8 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 | A3 | `18` | R4 + R5 + R6 | ✅ |
 | A4 | `42.15` | two decimals | ✅ |
 | A5 | `MH1802-2,MH2701-3,MH3779-3,MH4986-1` | comma-separated ids | ✅ |
-| A6, A7 | after the change request | | ⏳ change request locked |
+| A6 | `72682.17` | two decimals | ✅ |
+| A7 | `14` | integer | ✅ |
 
 ## 8 · Instructions given while building
 
