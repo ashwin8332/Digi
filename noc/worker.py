@@ -1,0 +1,182 @@
+"""Worker process: owns a subset of cells and turns raw rows into clean timelines.
+
+Every row of a given cell is routed to the same worker, so per-cell state is
+private to one process and needs no locks.
+
+Per cell the worker keeps only a small buffer of *pending* intervals (at most
+~2 hours' worth, because of R2). When the reader's watermark passes an interval,
+the interval can no longer change, so it is *finalised*: duplicates are already
+resolved (R1), traffic is computed from the running counter in time order (R3),
+PRB is normalised (R7) and the reading is written into a fixed 576-slot timeline.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MISSING = -1
+
+# Column positions in kpi_5min.csv
+SEQ, TS, CELL, BYTES, PRB, RRC, DROPS, ATTEMPTS, AVAIL = range(9)
+
+
+@dataclass
+class CellState:
+    n: int
+    prb_scale: float
+    decom_idx: int | None
+    pending: dict[int, tuple[int, list[str]]] = field(default_factory=dict)
+    last_bytes: int | None = None
+    avail: list[int] = field(init=False)
+    traffic: list[int] = field(init=False)
+    prb: list[float] = field(init=False)
+    users: list[int] = field(init=False)
+    drops: list[int] = field(init=False)
+    attempts: list[int] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.avail = [MISSING] * self.n
+        self.traffic = [MISSING] * self.n
+        self.prb = [-1.0] * self.n
+        self.users = [MISSING] * self.n
+        self.drops = [MISSING] * self.n
+        self.attempts = [MISSING] * self.n
+
+
+@dataclass
+class Stats:
+    rows: int = 0
+    duplicates_dropped: int = 0      # R1 losers
+    too_late: int = 0                # broke R2: arrived after its interval was final
+    out_of_range: int = 0            # timestamp outside the 48 h feed
+    after_decommission: int = 0
+    unknown_cell: int = 0
+    clean: int = 0                   # A1
+    traffic_bytes: int = 0           # A2
+    prb_sum: float = 0.0             # A4
+    prb_n: int = 0
+    resets: int = 0
+
+
+class CellProcessor:
+    """Pure, process-agnostic logic. The worker loop below just feeds it."""
+
+    def __init__(self, cell_meta: dict[str, tuple[float, int | None]], n_intervals: int,
+                 feed_start_epoch: int, interval_sec: int) -> None:
+        self.n = n_intervals
+        self.start = feed_start_epoch
+        self.step = interval_sec
+        self.meta = cell_meta
+        self.cells: dict[str, CellState] = {}
+        self.stats = Stats()
+        self.final_upto = -1  # every interval <= this is final for all cells here
+        self._ts_cache: dict[str, int] = {}
+
+    # -- parsing -----------------------------------------------------------
+    def ts_index(self, ts: str) -> int:
+        idx = self._ts_cache.get(ts)
+        if idx is None:
+            from .reference import parse_utc  # local import keeps workers light
+            idx = (int(parse_utc(ts).timestamp()) - self.start) // self.step
+            self._ts_cache[ts] = idx
+        return idx
+
+    def state(self, cell: str) -> CellState | None:
+        st = self.cells.get(cell)
+        if st is None:
+            meta = self.meta.get(cell)
+            if meta is None:
+                return None
+            st = CellState(self.n, meta[0], meta[1])
+            self.cells[cell] = st
+        return st
+
+    # -- ingest ------------------------------------------------------------
+    def add_line(self, line: str) -> None:
+        f = line.rstrip("\r\n").split(",")
+        s = self.stats
+        s.rows += 1
+        st = self.state(f[CELL])
+        if st is None:
+            s.unknown_cell += 1
+            return
+        idx = self.ts_index(f[TS])
+        if not 0 <= idx < self.n:
+            s.out_of_range += 1
+            return
+        if st.decom_idx is not None and idx >= st.decom_idx:
+            s.after_decommission += 1
+            return
+        if idx <= self.final_upto:
+            s.too_late += 1
+            return
+        seq = int(f[SEQ])
+        prev = st.pending.get(idx)
+        if prev is None:
+            st.pending[idx] = (seq, f)
+        else:
+            s.duplicates_dropped += 1          # R1: highest ingest_seq wins
+            if seq > prev[0]:
+                st.pending[idx] = (seq, f)
+
+    # -- finalise ----------------------------------------------------------
+    def advance(self, watermark_idx: int) -> None:
+        """Finalise every pending interval <= watermark_idx, in time order."""
+        if watermark_idx <= self.final_upto:
+            return
+        for st in self.cells.values():
+            if not st.pending:
+                continue
+            ready = sorted(i for i in st.pending if i <= watermark_idx)
+            for idx in ready:
+                self._finalise(st, idx, st.pending.pop(idx)[1])
+        self.final_upto = watermark_idx
+
+    def _finalise(self, st: CellState, idx: int, f: list[str]) -> None:
+        s = self.stats
+        s.clean += 1
+        b = int(f[BYTES])
+        if st.last_bytes is None:
+            vol = 0                                  # R3: first reading counts as zero
+        elif b >= st.last_bytes:
+            vol = b - st.last_bytes
+        else:
+            vol = b                                  # R3: counter restarted
+            s.resets += 1
+        st.last_bytes = b
+        st.traffic[idx] = vol
+        s.traffic_bytes += vol
+
+        if f[PRB] != "":                             # R7: empty values left out
+            p = float(f[PRB]) * st.prb_scale
+            st.prb[idx] = p
+            s.prb_sum += p
+            s.prb_n += 1
+        st.avail[idx] = int(f[AVAIL])
+        st.users[idx] = int(f[RRC]) if f[RRC] else MISSING
+        st.drops[idx] = int(f[DROPS]) if f[DROPS] else MISSING
+        st.attempts[idx] = int(f[ATTEMPTS]) if f[ATTEMPTS] else MISSING
+
+    def result(self) -> dict:
+        self.advance(self.n)  # end of stream: everything left is final
+        return {
+            "stats": self.stats.__dict__,
+            "cells": {
+                cid: {"avail": st.avail, "traffic": st.traffic, "prb": st.prb,
+                      "users": st.users, "drops": st.drops, "attempts": st.attempts}
+                for cid, st in self.cells.items()
+            },
+        }
+
+
+def worker_main(in_q, out_q, cell_meta, n_intervals, feed_start_epoch, interval_sec) -> None:
+    """Process entry point. Messages: (watermark_idx, [lines]) or None to stop."""
+    proc = CellProcessor(cell_meta, n_intervals, feed_start_epoch, interval_sec)
+    while True:
+        msg = in_q.get()
+        if msg is None:
+            break
+        watermark, lines = msg
+        for line in lines:
+            proc.add_line(line)
+        proc.advance(watermark)
+    out_q.put(proc.result())
