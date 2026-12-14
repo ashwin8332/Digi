@@ -69,6 +69,22 @@ The walkthrough runs the pipeline, then goes through the console:
 
 It ends with a live run on `data/` that streams to the same answers.
 
+## Answers
+
+| | Question | Answer |
+|---|---|---|
+| A1 | Clean readings (after R1) | **273568** |
+| A2 | Total traffic, GB (R3, two decimals) | **72672.15** |
+| A3 | Unplanned incidents (R4, R5, R6) | **18** (24 incidents, 6 planned) |
+| A4 | Mean PRB, % (R7, two decimals) | **42.15** |
+| A5 | Sleeping cells | **MH1802-2,MH2701-3,MH3779-3,MH4986-1** |
+| A6 | Total traffic after the change, GB | **72682.17** |
+| A7 | Unplanned incidents after the change | **14** (20 incidents, 6 planned) |
+
+A1–A4 are cross-checked by `tests/oracle.py`, a separate, deliberately naive
+implementation that loads everything into memory. It gets the same numbers.
+A6 and A7 are checked three ways (see [Change request](#change-request)).
+
 ## Four ways to use it
 
 | | Best for | Start |
@@ -194,22 +210,6 @@ mode, so an outage always looks the same. Open a mode directly with
 **PRB %**: how full each cell is, 0–100 % (CHARLIE scaled ×100, see the dictionary fix). The afternoon peak goes dark across the whole network; sleeping cells drop to 0 % while their neighbours are busy.
 
 <p align="center"><img src="docs/assets/map-prb.png" width="1000" alt="Map in PRB mode: utilisation 0 to 100 percent, afternoon peak dark, sleeping cells at zero"></p>
-
-## Answers
-
-| | Question | Answer |
-|---|---|---|
-| A1 | Clean readings (after R1) | **273568** |
-| A2 | Total traffic, GB (R3, two decimals) | **72672.15** |
-| A3 | Unplanned incidents (R4, R5, R6) | **18** (24 incidents, 6 planned) |
-| A4 | Mean PRB, % (R7, two decimals) | **42.15** |
-| A5 | Sleeping cells | **MH1802-2,MH2701-3,MH3779-3,MH4986-1** |
-| A6 | Total traffic after the change, GB | **72682.17** |
-| A7 | Unplanned incidents after the change | **14** (20 incidents, 6 planned) |
-
-A1–A4 are cross-checked by `tests/oracle.py`, a separate, deliberately naive
-implementation that loads everything into memory. It gets the same numbers.
-A6 and A7 are checked three ways (see [Change request](#change-request)).
 
 ## How it works
 
