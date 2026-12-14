@@ -48,13 +48,19 @@ async function boot() {
       $("#answers").innerHTML = `<div class="empty">No pipeline output yet. Run <b>python -m noc.pipeline</b> and reload.</div>`;
       return;
     }
+    // Deep links for handover notes, e.g. /#cell=MH2701-3 or /#metric=traffic&cell=MH2701-3
+    const link = new URLSearchParams(location.hash.slice(1));
+    const metric = link.get("metric");
+    if (["status", "traffic", "prb"].includes(metric)) {
+      state.metric = metric;
+      toggle("[data-metric]", document.querySelector(`[data-metric="${metric}"]`));
+    }
     state.run = state.runs[0].run;
     renderRuns();
     wireControls();
     await loadRun();
-    // Deep link for handover notes: /#cell=MH2701-3 opens that cell straight away.
-    const m = location.hash.match(/^#cell=([A-Za-z0-9-]+)$/);
-    if (m) openCell(m[1]);
+    const cell = link.get("cell");
+    if (cell && /^[A-Za-z0-9-]+$/.test(cell)) openCell(cell);
   } catch (e) {
     $("#answers").innerHTML = `<div class="empty">Could not reach the API: ${esc(e.message)}</div>`;
   }
@@ -200,8 +206,10 @@ function renderHeatmap() {
     for (let i = 0; i < 576; i++) {
       const st = status[r][i];
       let rgb;
-      if (state.metric === "status" || st === 0 || st === 4) rgb = STATUS_RGB[st];
-      else if (state.metric === "traffic") rgb = st === 3 ? STATUS_RGB[3] : two(Math.min(1, traffic_mb[r][i] / p95));
+      // Missing, down and decommissioned keep their status colour in every mode,
+      // so red always means down (a down cell has 0 traffic and 0 PRB).
+      if (state.metric === "status" || st === 0 || st === 3 || st === 4) rgb = STATUS_RGB[st];
+      else if (state.metric === "traffic") rgb = two(Math.min(1, traffic_mb[r][i] / p95));
       else rgb = prb[r][i] < 0 ? STATUS_RGB[0] : two(Math.min(1, prb[r][i] / 100));
       const o = (r * 576 + i) * 4;
       img.data[o] = rgb[0]; img.data[o + 1] = rgb[1]; img.data[o + 2] = rgb[2]; img.data[o + 3] = 255;
@@ -216,7 +224,7 @@ function renderLegend() {
   const rampCss = `linear-gradient(90deg, ${COLORS.paper}, ${COLORS.blue} 60%, ${COLORS.ink})`;
   const parts = state.metric === "status"
     ? [sw(COLORS.up, "up (avail 300 s)"), sw(COLORS.partial, "partly up"), sw(COLORS.down, "down (avail 0)"), sw(COLORS.missing, "missing row"), sw(COLORS.decom, "decommissioned")]
-    : [`<span>0 <span class="ramp" style="background:${rampCss}"></span> ${state.metric === "traffic" ? "cell's own p95" : "100 %"}</span>`, sw(COLORS.missing, "missing"), sw(COLORS.down, "down")];
+    : [`<span>0 <span class="ramp" style="background:${rampCss}"></span> ${state.metric === "traffic" ? "cell's own p95" : "100 %"}</span>`, sw(COLORS.missing, "missing"), sw(COLORS.down, "down"), sw(COLORS.decom, "decommissioned")];
   parts.push(`<span><i style="background:transparent;border-color:${COLORS.pink};border-width:3px"></i>sleeping suspect</span>`);
   $("#legend").innerHTML = parts.join("");
 }
