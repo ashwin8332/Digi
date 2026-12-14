@@ -85,7 +85,7 @@ class LiveTracker:
             "newest_idx": newest_idx,
             "watermark_idx": max(-1, newest_idx - self.cfg.lateness_intervals - 1),
             "final_upto_idx": min(finals) if finals else -1,
-            "workers": [{"id": i, "sent": self.sent[i],
+            "worker_state": [{"id": i, "sent": self.sent[i],
                          "processed": self.worker_stats[i].get("rows", 0),
                          "clean": self.worker_stats[i].get("clean", 0),
                          "final_upto_idx": self.worker_final[i]}
