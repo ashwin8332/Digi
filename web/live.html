@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOC Live run</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/live.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="brand">
+      <span class="brand__tag">LIVE</span>
+      <div>
+        <h1>Live pipeline run</h1>
+        <p class="muted mono">Pick or upload a dataset, press run, watch every stage work.</p>
+      </div>
+    </div>
+    <div class="top__right">
+      <a class="btn btn--ghost" href="/">← Handover console</a>
+      <span class="ref mono" title="handover_ref from the API">REF <b id="ref">—</b></span>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="grid2">
+      <section class="card" aria-labelledby="h-data">
+        <h2 id="h-data"><span class="chip chip--yellow">01</span> Dataset</h2>
+        <p class="muted">"default" is <code>data/</code>. Others live in <code>datasets/&lt;name&gt;/</code>.</p>
+        <div id="datasets" class="datasets" role="radiogroup" aria-label="Dataset"></div>
+
+        <details class="upload">
+          <summary>Upload another dataset</summary>
+          <form id="uploadForm">
+            <label>Name <input id="upName" required pattern="[A-Za-z0-9_\-]{1,40}" placeholder="e.g. week-2" class="mono"></label>
+            <label>kpi_5min.csv <input type="file" id="upKpi" accept=".csv" required></label>
+            <label>cells.csv <input type="file" id="upCells" accept=".csv" required></label>
+            <label>maintenance.csv <input type="file" id="upMaint" accept=".csv" required></label>
+            <button class="btn" type="submit">Upload</button>
+            <p class="muted mono small" id="upMsg" role="status"></p>
+          </form>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="h-run">
+        <h2 id="h-run"><span class="chip chip--pink">02</span> Run</h2>
+        <div class="controls">
+          <label>Workers
+            <select id="workers"><option>1</option><option>2</option><option selected>4</option><option>8</option></select>
+          </label>
+          <label>Speed
+            <select id="pace">
+              <option value="">Full speed</option>
+              <option value="100000">100,000 rows/s</option>
+              <option value="30000" selected>30,000 rows/s (easy to watch)</option>
+              <option value="10000">10,000 rows/s</option>
+            </select>
+          </label>
+          <button class="btn btn--go" id="start">▶ Run</button>
+        </div>
+        <p class="mono status" id="status" role="status">Idle.</p>
+        <div class="bar" aria-hidden="true"><div id="barFill"></div></div>
+        <dl class="kv mono" id="kv"></dl>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="h-flow">
+      <h2 id="h-flow"><span class="chip chip--blue">03</span> How the data flows, right now</h2>
+      <p class="muted">The reader streams the file line by line, routes each row by cell to a worker, and moves the watermark (newest time − 2 h). Workers finalise everything behind the watermark. Detection runs once the stream ends.</p>
+      <div class="flow" id="flow">
+        <div class="node" id="nReader"><h3>Reader</h3><p class="mono" id="fReader">—</p></div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="node node--wide"><h3>Workers <span id="fWn"></span></h3><div id="fWorkers" class="workers"></div></div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="node" id="nDetect"><h3>Detect</h3><p class="mono" id="fDetect">waiting</p></div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="node" id="nOut"><h3>Answers</h3><p class="mono" id="fOut">waiting</p></div>
+      </div>
+    </section>
+
+    <div class="grid2">
+      <section class="card" aria-labelledby="h-net">
+        <h2 id="h-net"><span class="chip chip--green">04</span> Network traffic, built as it streams</h2>
+        <p class="muted">GB per 5 minutes across the 48 h feed. Red ticks = cells down in that slot. Dashed line = watermark.</p>
+        <div id="chart" class="chart"></div>
+      </section>
+      <section class="card" aria-labelledby="h-ev">
+        <h2 id="h-ev"><span class="chip chip--red">05</span> Outages seen so far <b class="count" id="evCount">0</b></h2>
+        <p class="muted">A cell enters this feed once it has 2 down slots in a row (R4 + R5). Site merging and planned/unplanned come at the end.</p>
+        <ol class="events mono" id="events"></ol>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="h-cnt">
+      <h2 id="h-cnt"><span class="chip chip--yellow">06</span> What the workers did with each row</h2>
+      <div class="counters" id="counters"></div>
+    </section>
+
+    <section class="card result" id="result" hidden aria-labelledby="h-res">
+      <h2 id="h-res"><span class="chip chip--pink">07</span> Answers for <span id="resName"></span></h2>
+      <div class="answers" id="answers"></div>
+      <div class="grid2">
+        <div>
+          <h3>Detected from the data</h3>
+          <dl class="kv mono" id="detected"></dl>
+          <table class="tbl mono" id="units"></table>
+        </div>
+        <div>
+          <h3>Sleeping suspects</h3>
+          <ul class="mono sleeping" id="sleeping"></ul>
+          <p class="muted small">Saved to <code id="saved"></code>. Open it in the full console:<br><code id="openCmd"></code></p>
+        </div>
+      </div>
+      <h3>Incidents</h3>
+      <div class="scroll"><table class="tbl mono" id="incidents"></table></div>
+    </section>
+  </main>
+
+  <script src="/live.js"></script>
+</body>
+</html>
