@@ -7,7 +7,7 @@ with where it is built and how it was checked.
 Re-run all checks:
 
 ```
-python -m unittest discover -s tests -t .   # 29 tests
+python -m unittest discover -s tests -t .   # 37 tests
 python -m noc.pipeline && python -m noc.audit
 python tests/oracle.py data
 ```
@@ -132,3 +132,8 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 | 8.8 | Build in phases, audit each, production-ready | audit module, e2e, API and bad-input tests; four robustness bugs found and fixed | ✅ |
 | 8.9 | Explain how it is made, why, and real-world use | `docs/HOW_IT_WORKS.md` | ✅ |
 | 8.10 | Usage-flow image in the README | `docs/assets/usage-flow.svg` | ✅ |
+| 8.11 | Map images (Status / Traffic / PRB) in the README | `docs/assets/map-status.png`, `map-traffic.png`, `map-prb.png` | ✅ |
+| 8.12 | Receipt on README line 1 | line 1 of `README.md` | ✅ (receipt was made before the answers were entered) |
+| 8.13 | Work on other datasets | feed start and PRB ratio vendors detected from the data (`pipeline.detect_feed_start`, `ratio_vendors`); `tests/test_other_dataset.py` | ✅ |
+| 8.14 | New real-time page, existing page unchanged | `/live` (`web/live.*`, `noc/live.py`, SSE); `web/index.html`, `app.js`, `style.css` untouched (`git log` shows no change); `tests/test_live.py` | ✅ |
+| 8.15 | Verify on the real dataset, not samples | `/live` run on `data/` in the browser: A1 273,568 · A2 72,672.15 · A3 18 · A4 42.15 · A5 MH1802-2,MH2701-3,MH3779-3,MH4986-1; 5,501 duplicates, 77 resets, 0 late; CHARLIE and 2026-12-07 detected; no console errors | ✅ |

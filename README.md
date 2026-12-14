@@ -7,7 +7,7 @@ DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjo
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-14286b?style=flat&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-none%20(stdlib)-111111?style=flat" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-29%20passing-3ddc84?style=flat" alt="29 tests passing">
+  <img src="https://img.shields.io/badge/tests-37%20passing-3ddc84?style=flat" alt="37 tests passing">
   <img src="https://img.shields.io/badge/audit-0%20failures-3ddc84?style=flat" alt="Audit 0 failures">
   <img src="https://img.shields.io/badge/workers-1%20%E2%86%92%204-4d96ff?style=flat" alt="1 to 4 workers">
   <img src="https://img.shields.io/badge/handover__ref-NOC--1746-ffd23f?style=flat" alt="handover_ref NOC-1746">
@@ -42,11 +42,12 @@ The console shows the next shift what happened.
 It uses only the Python standard library and plain HTML/JS, so there is nothing
 to install. There is no login screen.
 
-## Three ways to use it
+## Four ways to use it
 
 | | Best for | Start |
 |---|---|---|
 | **The console** | The next shift: incidents, the map of every cell, sleeping-cell evidence | `python -m noc.serve` → http://127.0.0.1:8000 |
+| **The live page** | Running any dataset and watching the reader, workers, traffic and outages stream in, then the answers | `python -m noc.serve` → http://127.0.0.1:8000/live |
 | **The pipeline CLI** | Getting the numbers, re-running for a change request | `python -m noc.pipeline` |
 | **The JSON API** | Feeding another tool (ticketing, wall screen); every reply carries `handover_ref` | `GET /api/summary`, `/api/incidents`, `/api/sleeping` … |
 
@@ -66,13 +67,54 @@ Requirements: Python 3.10 or newer. Nothing else.
 ```bash
 python -m noc.pipeline --workers 1           # single worker
 python -m noc.bench                          # rows/s with 1 and 4 workers (median of 5)
-python -m unittest discover -s tests -t .    # 29 tests: rules, end-to-end, API, bad input
+python -m unittest discover -s tests -t .    # 37 tests: rules, end-to-end, API, bad input, other datasets, live
 python -m noc.audit                          # check the output against the brief
 python tests/oracle.py data                  # independent naive implementation, cross-checks A1–A4
 ```
 
-To run on a different dataset, replace `data/kpi_5min.csv`, `data/cells.csv`
-and `data/maintenance.csv`, or point at them with `--data <folder>`.
+## Other datasets and the live page
+
+The pipeline is not tied to this one file. Two things that differ between
+feeds are **read from the data**, not hard-coded:
+
+- **Feed start.** The first 5,000 rows are sampled and the first 5-minute slot
+  that most cells report becomes slot 0. A stray early or future-dated row
+  cannot shift it. Override: `--feed-start 2026-12-07T00:00:00Z`.
+- **PRB units (R7).** Workers keep raw PRB per vendor. After the stream, any
+  vendor whose PRB never goes above 1.0 is treated as a 0–1 ratio and scaled
+  ×100. The report lists what was found under `prb_units`. Override:
+  `--prb-ratio-vendors CHARLIE`.
+
+Everything else (R1–R7, the sleeping method) is the same code. To run another
+dataset, put its three files in `datasets/<name>/` (or upload them on the live
+page) and run:
+
+```bash
+python -m noc.pipeline --data datasets/<name> --out out/datasets/<name>
+python -m noc.serve --out out/datasets/<name> --port 8001     # full console for that dataset
+```
+
+**The live page** (`/live`) is a separate page; the console at `/` is
+unchanged. Pick a dataset, choose workers and speed, press **Run**. The server
+runs the real pipeline in the background and pushes a snapshot about four
+times a second over Server-Sent Events. You watch:
+
+- the reader's progress and rows/s;
+- each worker's rows;
+- the 2 h watermark;
+- the network traffic curve filling in;
+- outages appearing as they happen.
+
+At the end it shows the five answers, the detected feed start and PRB units,
+every incident and the sleeping suspects. The result is saved to
+`out/datasets/<name>/` so the full console can open it.
+
+Run on the dataset in `data/` (shown as "default"), the live page gives the
+same answers as the CLI: 273,568 · 72,672.15 · 18 · 42.15 · MH1802-2,
+MH2701-3, MH3779-3, MH4986-1. It also detects 2026-12-07 00:00 UTC and
+CHARLIE as the ratio vendor without being told.
+
+<p align="center"><img src="docs/assets/live.png" width="900" alt="Live page after a run on data/: reader, four workers, detect and answers stages, the traffic curve with the watermark, the outage feed, row counters, and the answers A1 273,568, A2 72,672.15, A3 18, A4 42.15, A5 four sleeping cells."></p>
 
 ## How to use it
 
@@ -212,8 +254,10 @@ The dictionary says *"ALPHA and CHARLIE send a percentage. BRAVO sends a ratio f
 | BRAVO | 72 | 98,729 |
 | CHARLIE | **52,015** | **0** |
 
-**CHARLIE** sends the 0–1 ratio, so the pipeline multiplies CHARLIE by 100
-(`prb_ratio_vendors = ("CHARLIE",)` in `noc/config.py`). Following the
+**CHARLIE** sends the 0–1 ratio, so the pipeline multiplies CHARLIE by 100.
+It finds this from the data: CHARLIE's highest raw value is 0.995, while
+ALPHA's and BRAVO's is 99.5. It can also be set by hand with
+`--prb-ratio-vendors`. Following the
 dictionary instead (scaling BRAVO) gives a mean PRB of **1,522 %**, which is
 impossible for a percentage.
 
@@ -254,6 +298,7 @@ python -m noc.pipeline --tag change --down-max-avail 60          # R4 becomes "a
 python -m noc.pipeline --tag change --min-down-run 3             # R5 needs 3 in a row
 python -m noc.pipeline --tag change --maintenance-tz-offset 0    # windows given in UTC
 python -m noc.pipeline --tag change --prb-ratio-vendors BRAVO,CHARLIE
+python -m noc.pipeline --tag change --feed-start 2026-12-07T00:00:00Z
 ```
 
 The console then shows a **change** run button and **A6 / A7** cards with the
@@ -273,6 +318,11 @@ Every response has `"handover_ref": "NOC-1746"` at the top level, including erro
 | `GET /api/sleeping` | suspects with evidence (hourly day 1 vs day 2, users, availability) |
 | `GET /api/heatmap` | 480 × 576 grids: status, traffic MB, PRB, users |
 | `GET /api/cell/<cell_id>` | one cell's timelines, its incidents and sleeping evidence |
+| `GET /api/datasets` | `data/` ("default") and every `datasets/<name>/`, with file sizes |
+| `PUT /api/datasets/<name>/<file>` | upload `kpi_5min.csv`, `cells.csv` or `maintenance.csv` (streamed to disk, 600 MB max) |
+| `POST /api/live/start` | `{"dataset","workers","pace"}` → 202, or 409 while a run is going |
+| `GET /api/live/status` | the latest live snapshot |
+| `GET /api/live/stream` | Server-Sent Events: a snapshot about 4× a second, then the final answers |
 
 <details>
 <summary>Example</summary>
@@ -297,6 +347,8 @@ curl -s http://127.0.0.1:8000/api/incidents?planned=0
 | `tests/test_pipeline_e2e.py` (6) | a hand-built feed through the real multi-process pipeline matches hand-computed numbers; 1 and 3 workers give identical results |
 | `tests/test_api.py` (6) | `handover_ref` on every response, filters, JSON 404s, no path traversal |
 | `tests/test_robustness.py` (4) | malformed lines, a future-dated row, a BOM and a dead worker are handled |
+| `tests/test_other_dataset.py` (4) | the same feed moved to March 2027 with the PRB units swapped gives the same answers; start date and ratio vendor are detected |
+| `tests/test_live.py` (4) | progress snapshots; upload rejects bad names and files; a dataset uploaded over HTTP runs and streams to its answers |
 | `tests/oracle.py` | an independent naive implementation agrees on A1–A4 |
 | `python -m noc.audit` | invariants on the real output + whether other rule readings would change A3 |
 
@@ -315,7 +367,8 @@ The real feed has 0 malformed and 0 out-of-range rows.
 
 ## What I cut
 
-- **No database and no live push to the browser.** The console reads the pipeline's output after the run. A real NOC would stream it (see [real-world use](docs/HOW_IT_WORKS.md#3-using-it-in-the-real-world)).
+- **No database.** The console reads the pipeline's output after the run, and the live page streams one run at a time from a file. A real NOC would read from a message bus without end (see [real-world use](docs/HOW_IT_WORKS.md#3-using-it-in-the-real-world)).
+- **Feeds are assumed to be 48 h of 5-minute slots** (576), as in the brief. The start date and PRB units are detected, but the length is a config value.
 - **Only one baseline for sleeping cells.** With two days of data, day 1 is the only "normal". With more history: the median of several days per time slot.
 - **Fixed thresholds** (1 MB, 50 MB, 2 %, 1 hour), chosen by looking at this dataset. They live in config. The result held under a much looser check.
 - **The heatmap draws one pixel per cell per interval** with no zoom. Clicking a row opens the cell's full charts instead.
@@ -328,12 +381,15 @@ The real feed has 0 malformed and 0 out-of-range rows.
 noc/config.py      every rule knob (R1–R7, sleeping thresholds)
 noc/reference.py   cells.csv and maintenance.csv (IST → UTC)
 noc/worker.py      per-cell state: validation, R1, R2, R3, R4, R7 (runs in worker processes)
-noc/pipeline.py    reader, routing, watermark, CLI
+noc/pipeline.py    reader, routing, watermark, feed-start and PRB-unit detection, CLI
+noc/live.py        live snapshots, dataset folders, background runs for /live
+noc/make_sample.py builds a second dataset (dates moved, PRB units swapped) for testing
 noc/detect.py      incidents (R5, R6), sleeping cells, report
-noc/serve.py       JSON API + static files
+noc/serve.py       JSON API, uploads, Server-Sent Events, static files
 noc/audit.py       invariant checks against the brief
 noc/bench.py       1 vs 4 worker benchmark
-web/               console (HTML/CSS/JS, no build step)
+web/               console (index.*) and live page (live.*), HTML/CSS/JS, no build step
+datasets/          extra datasets, one folder each (ignored by git)
 tests/             rule, end-to-end, API and bad-input tests + naive oracle
 data/              kpi_5min.csv, cells.csv, maintenance.csv
 docs/              BRIEF (the assignment), PLAN, HOW_IT_WORKS, VERIFICATION, assets
