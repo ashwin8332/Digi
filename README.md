@@ -7,7 +7,7 @@ DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjo
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-14286b?style=flat&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-none%20(stdlib)-111111?style=flat" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-42%20passing-3ddc84?style=flat" alt="42 tests passing">
+  <img src="https://img.shields.io/badge/tests-44%20passing-3ddc84?style=flat" alt="44 tests passing">
   <img src="https://img.shields.io/badge/audit-0%20failures-3ddc84?style=flat" alt="Audit 0 failures">
   <img src="https://img.shields.io/badge/workers-1%20%E2%86%92%204-4d96ff?style=flat" alt="1 to 4 workers">
   <img src="https://img.shields.io/badge/handover__ref-NOC--1746-ffd23f?style=flat" alt="handover_ref NOC-1746">
@@ -107,10 +107,13 @@ python -m noc.serve           # console on http://127.0.0.1:8000
 
 Requirements: Python 3.10 or newer. Nothing else.
 
+Optional settings: `NOC_HOST`, `NOC_PORT`, `NOC_DATA`, `NOC_WORKERS`, `NOC_OUT` set the defaults
+(see [`.env.example`](.env.example)). Command-line flags always win.
+
 ```bash
 python -m noc.pipeline --workers 1           # single worker
 python -m noc.bench                          # rows/s with 1 and 4 workers (median of 5)
-python -m unittest discover -s tests -t .    # 42 tests: rules, end-to-end, API, bad input, other datasets, live, change request
+python -m unittest discover -s tests -t .    # 44 tests: rules, end-to-end, API, bad input, other datasets, live, change request
 python -m noc.audit                          # check the output against the brief
 python tests/oracle.py data                  # independent naive implementation, cross-checks A1–A4
 ```
@@ -483,6 +486,7 @@ The real feed has 0 malformed and 0 out-of-range rows.
 ## Project layout
 
 ```
+.env.example       optional NOC_* settings (defaults shown)
 requirements.txt   Python 3.10+, standard library only (no packages)
 noc/config.py      every rule knob (R1–R7, sleeping thresholds)
 noc/reference.py   cells.csv and maintenance.csv (IST → UTC)

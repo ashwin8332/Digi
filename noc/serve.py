@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import mimetypes
 import re
 from functools import lru_cache
@@ -245,9 +246,9 @@ def make_handler(store: Store, live: LiveRunner | None = None):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--out", type=Path, default=ROOT / "out")
+    ap.add_argument("--host", default=os.environ.get("NOC_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("NOC_PORT", "8000")))
+    ap.add_argument("--out", type=Path, default=Path(os.environ.get("NOC_OUT", ROOT / "out")))
     a = ap.parse_args()
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(Store(a.out)))
     srv.daemon_threads = True   # open live streams must not block Ctrl+C

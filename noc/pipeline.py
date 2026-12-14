@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
+import os
 import queue
 import sys
 import time
@@ -306,14 +307,14 @@ def config_from_args(a: argparse.Namespace) -> Config:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Stream kpi_5min.csv and detect incidents.")
-    ap.add_argument("--data", type=Path, default=DEFAULT_DATA,
+    ap.add_argument("--data", type=Path, default=Path(os.environ.get("NOC_DATA", DEFAULT_DATA)),
                     help="folder holding kpi_5min.csv, cells.csv, maintenance.csv")
     ap.add_argument("--kpi", type=Path)
     ap.add_argument("--cells", type=Path)
     ap.add_argument("--maintenance", type=Path)
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=int(os.environ.get("NOC_WORKERS", "4")))
     ap.add_argument("--batch-size", type=int, default=2000)
-    ap.add_argument("--out", type=Path, default=Path("out"))
+    ap.add_argument("--out", type=Path, default=Path(os.environ.get("NOC_OUT", "out")))
     ap.add_argument("--tag", default="baseline",
                     help="name of this run; results go to out/<tag>/ (e.g. 'change')")
     # Rule knobs, for the change request
