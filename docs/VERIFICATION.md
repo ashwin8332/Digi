@@ -79,7 +79,7 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 |---|---|---|---|---|
 | 5.1 | Public Git repository | https://github.com/ashwin8332/Digi | **currently private**: must be switched to public in GitHub Settings before submitting | ⏳ |
 | 5.2 | Commit at least every 30 minutes | `git log`: commits 1–13 minutes apart | | ✅ |
-| 5.3 | README line 1: the receipt | receipt on line 1 | the receipt pasted so far records **no answers** (`"a":{}`): enter A1–A5 on the page, generate it again and replace line 1 | ⏳ |
+| 5.3 | README line 1: the receipt | receipt made at +1:30, on line 1 | decoded: it records all seven answers, identical to the pipeline's (A1 273568 … A6 72682.17, A7 14); the line matches the text copied from the page character for character | ✅ |
 | 5.4 | README: how to run it | "Quick start" | fresh-clone run checked | ✅ |
 | 5.5 | README: what was wrong in the dictionary | "What was wrong in the dictionary" | | ✅ |
 | 5.6 | README: what you cut | "What I cut" | | ✅ |
@@ -134,7 +134,7 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 | 8.9 | Explain how it is made, why, and real-world use | `docs/HOW_IT_WORKS.md` | ✅ |
 | 8.10 | Usage-flow image in the README | `docs/assets/usage-flow.svg` | ✅ |
 | 8.11 | Map images (Status / Traffic / PRB) in the README | `docs/assets/map-status.png`, `map-traffic.png`, `map-prb.png` | ✅ |
-| 8.12 | Receipt on README line 1 | line 1 of `README.md` | ✅ (receipt was made before the answers were entered) |
+| 8.12 | Receipt on README line 1 | line 1 of `README.md`, the +1:30 receipt with A1–A7 | ✅ |
 | 8.13 | Work on other datasets | feed start and PRB ratio vendors detected from the data (`pipeline.detect_feed_start`, `ratio_vendors`); `tests/test_other_dataset.py` | ✅ |
 | 8.14 | New real-time page, existing page unchanged | `/live` (`web/live.*`, `noc/live.py`, SSE); `web/index.html`, `app.js`, `style.css` untouched (`git log` shows no change); `tests/test_live.py` | ✅ |
 | 8.15 | Verify on the real dataset, not samples | `/live` run on `data/` in the browser: A1 273,568 · A2 72,672.15 · A3 18 · A4 42.15 · A5 MH1802-2,MH2701-3,MH3779-3,MH4986-1; 5,501 duplicates, 77 resets, 0 late; CHARLIE and 2026-12-07 detected; no console errors | ✅ |
