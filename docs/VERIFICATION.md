@@ -79,7 +79,7 @@ Status: ✅ done and checked · ⏳ waiting on something outside the code.
 |---|---|---|---|---|
 | 5.1 | Public Git repository | https://github.com/ashwin8332/Digi | **currently private**: must be switched to public in GitHub Settings before submitting | ⏳ |
 | 5.2 | Commit at least every 30 minutes | `git log`: commits 1–13 minutes apart | | ✅ |
-| 5.3 | README line 1: the receipt | placeholder on line 1 | the receipt is generated on the assessment page | ⏳ |
+| 5.3 | README line 1: the receipt | receipt on line 1 | the receipt pasted so far records **no answers** (`"a":{}`): enter A1–A5 on the page, generate it again and replace line 1 | ⏳ |
 | 5.4 | README: how to run it | "Quick start" | fresh-clone run checked | ✅ |
 | 5.5 | README: what was wrong in the dictionary | "What was wrong in the dictionary" | | ✅ |
 | 5.6 | README: what you cut | "What I cut" | | ✅ |
