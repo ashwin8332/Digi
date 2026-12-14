@@ -55,7 +55,7 @@ to install. There is no login screen.
 </p>
 
 <p align="center">
-  <a href="docs/assets/walkthrough.webm"><b>▶ Watch the full walkthrough (2 min, no sound)</b></a> ·
+  <a href="docs/assets/walkthrough.webm"><b>▶ Watch the full walkthrough</b></a> ·
   <a href="#other-datasets-and-the-live-page"><b>● Open the live page</b></a> (<code>http://127.0.0.1:8000/live</code>)
 </p>
 
