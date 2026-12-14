@@ -10,6 +10,13 @@ Endpoints (all accept ?run=<tag>, default "baseline"):
     GET /api/heatmap               480 x 576 status / traffic / PRB grid
     GET /api/cell/<cell_id>        one cell's full timeline plus its incidents
 
+Live page (/live): run any dataset and watch it stream.
+    GET  /api/datasets                    data/ ("default") and every datasets/<name>/
+    PUT  /api/datasets/<name>/<file>      upload kpi_5min.csv, cells.csv or maintenance.csv
+    POST /api/live/start                  {"dataset", "workers", "pace"} -> 202, or 409 if busy
+    GET  /api/live/status                 latest snapshot
+    GET  /api/live/stream                 Server-Sent Events: a snapshot about 4 times a second
+
 Every JSON document carries the top-level field "handover_ref" (output contract).
 """
 from __future__ import annotations
@@ -22,7 +29,9 @@ from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .live import LiveRunner
 
 HANDOVER_REF = "NOC-1746"
 ROOT = Path(__file__).resolve().parent.parent
@@ -110,7 +119,9 @@ def api(store: Store, path: str, query: dict[str, list[str]]) -> tuple[int, dict
     return 404, {"error": f"unknown endpoint {path}"}
 
 
-def make_handler(store: Store):
+def make_handler(store: Store, live: LiveRunner | None = None):
+    live = live or LiveRunner(ROOT, store.out)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "noc-console/1.0"
 
@@ -130,8 +141,92 @@ def make_handler(store: Store):
             self._send(code, json.dumps(doc, separators=(",", ":")).encode(),
                        "application/json; charset=utf-8")
 
+        def _body_json(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= n <= 10_000:
+                raise ValueError("request body too large")
+            data = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError("expected a JSON object")
+            return data
+
+        def _stream(self) -> None:
+            """Server-Sent Events: push every new live snapshot until the client leaves."""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            seq = -1
+            try:
+                with live.cond:
+                    first = live.state
+                    seq = live.seq
+                self._event(first)
+                while True:
+                    snap = live.wait(seq)
+                    if snap is None:
+                        self.wfile.write(b": keep-alive\n\n")
+                    else:
+                        seq = snap["seq"]
+                        self._event(snap)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                return
+
+        def _event(self, snap: dict) -> None:
+            doc = {"handover_ref": HANDOVER_REF, **snap}
+            self.wfile.write(b"data: " + json.dumps(doc, separators=(",", ":")).encode() + b"\n\n")
+            self.wfile.flush()
+
+        def do_POST(self) -> None:  # noqa: N802
+            u = urlparse(self.path)
+            if u.path != "/api/live/start":
+                return self._json(404, {"error": f"unknown endpoint {u.path}"})
+            try:
+                b = self._body_json()
+                job = live.start(str(b.get("dataset", "default")), b.get("workers", 4), b.get("pace"))
+            except RuntimeError as exc:
+                return self._json(409, {"error": str(exc)})
+            except KeyError as exc:
+                return self._json(404, {"error": f"unknown dataset {exc.args[0]}"})
+            except (ValueError, TypeError) as exc:
+                return self._json(400, {"error": str(exc)})
+            return self._json(202, {"started": job})
+
+        def do_PUT(self) -> None:  # noqa: N802
+            parts = urlparse(self.path).path.split("/")
+            # /api/datasets/<name>/<file>
+            if len(parts) != 5 or parts[1:3] != ["api", "datasets"]:
+                return self._json(404, {"error": "upload to /api/datasets/<name>/<file>"})
+            n = int(self.headers.get("Content-Length") or 0)
+            if live.busy():
+                self._discard(n)
+                return self._json(409, {"error": "a run is in progress; upload when it ends"})
+            try:
+                info = live.datasets.save(unquote(parts[3]), unquote(parts[4]), self.rfile, n)
+            except ValueError as exc:
+                self._discard(n)
+                return self._json(400, {"error": str(exc)})
+            return self._json(201, {"dataset": info})
+
+        def _discard(self, n: int) -> None:
+            """Read a rejected body so the client sees our answer, not a reset connection."""
+            if 0 < n <= 16 * 2**20:
+                self.rfile.read(n)
+            else:
+                self.close_connection = True
+
         def do_GET(self) -> None:  # noqa: N802
             u = urlparse(self.path)
+            if u.path == "/api/live/stream":
+                return self._stream()
+            if u.path == "/api/live/status":
+                with live.cond:
+                    return self._json(200, dict(live.state))
+            if u.path == "/api/datasets":
+                return self._json(200, {"datasets": live.datasets.list(), "busy": live.busy()})
+            if u.path in ("/live", "/live/"):
+                u = u._replace(path="/live.html")
             if u.path.startswith("/api/"):
                 try:
                     code, payload = api(store, u.path, parse_qs(u.query))
@@ -155,7 +250,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "out")
     a = ap.parse_args()
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(Store(a.out)))
-    print(f"NOC console on http://{a.host}:{a.port}  (Ctrl+C to stop)")
+    srv.daemon_threads = True   # open live streams must not block Ctrl+C
+    print(f"NOC console on http://{a.host}:{a.port}  live runs on http://{a.host}:{a.port}/live"
+          "  (Ctrl+C to stop)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
