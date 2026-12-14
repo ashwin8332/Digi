@@ -1,7 +1,7 @@
 DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjoxNzk3MjI2NzIyOTM2LCJhIjp7ImExIjoiMjczNTY4IiwiYTIiOiI3MjY3Mi4xNSIsImEzIjoiMTgiLCJhNCI6IjQyLjE1IiwiYTUiOiJNSDE4MDItMixNSDI3MDEtMyxNSDM3NzktMyxNSDQ5ODYtMSIsImE2IjoiNzI2ODIuMTciLCJhNyI6IjE0In0sInQiOnsiYTEiOls0Nzg5MjI1LDQ4MDAzMjZdLCJhMiI6WzQ4MDkzMjksNDgwOTMyOV0sImEzIjpbNDgyMDYzNCw0ODIwNjM0XSwiYTQiOls0ODI4MzU1LDQ4MjgzNTVdLCJhNSI6WzQ4MzU2MDAsNDgzNTYwMF0sImE2IjpbNTM2MTg1Myw1MzYxODUzXSwiYTciOls1MzY2MzgxLDUzNjY1NTZdfSwiY3IiOjQ4ODUwNzUsImciOjU0MDc2OTF9.1c8ndoo
 
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="NOC Shift handover" width="520">
+  <img src="docs/assets/logo.svg" alt="NOC Night shift handover. DigiPlus IT campus assessment, 3 hours" width="520">
 </p>
 
 <p align="center">
@@ -28,9 +28,15 @@ DGP1.eyJ2IjoxLCJyIjoiMjMxMDU0IiwibiI6IkFzaHdpbiBWaW5jZW50IEtvb25pc3NlcnkiLCJzIjo
   <a href="docs/VERIFICATION.md">Verification</a>
 </p>
 
-<p align="center"><img src="docs/assets/hero.png" width="900" alt="The console: answer cards A1 to A5 and the network traffic chart with unplanned incidents marked in red"></p>
+<p align="center"><img src="docs/assets/hero.png" width="900" alt="The console, titled Night shift handover: answer cards A1 to A7 (A6 and A7 after the change request) and the network traffic chart with unplanned incidents marked in red"></p>
 
-This project is a streaming pipeline and a web console for a mobile network of
+> **Night shift handover** · DigiPlus IT campus assessment · 3 hours
+>
+> *You have just taken the desk at a mobile network's operations centre. Nobody
+> left a handover note. You have three hours to find out what happened last night.*
+
+This project is that missing handover note. It is a streaming pipeline and a
+web console for a mobile network of
 **480 cells** that each report counters every **5 minutes** for **48 hours**
 (279,069 rows, arriving out of order, late and sometimes twice).
 

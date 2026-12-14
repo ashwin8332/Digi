@@ -3,6 +3,17 @@
 A copy of the assessment text kept next to the code, so the rules can be checked
 while reading it. The dataset it describes is in `data/`.
 
+---
+
+DIGIPLUS IT · CAMPUS ASSESSMENT · 3 HOURS
+
+# Night shift handover
+
+You have just taken the desk at a mobile network's operations centre. Nobody
+left a handover note. You have three hours to find out what happened last night.
+
+---
+
 ## The job
 
 A mobile network has 480 cells. Each cell sends one row of counters every 5

@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 140" width="640" height="140" role="img" aria-label="NOC Handover">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 140" width="640" height="140" role="img" aria-label="NOC Night shift handover">
   <rect x="14" y="14" width="620" height="120" fill="#111"/>
   <rect x="4" y="4" width="620" height="120" fill="#14286b" stroke="#111" stroke-width="4"/>
   <rect x="34" y="34" width="122" height="62" fill="#ff6b9d"/>
   <rect x="28" y="28" width="122" height="62" fill="#ffd23f" stroke="#111" stroke-width="4"/>
   <text x="89" y="72" text-anchor="middle" font-family="Consolas, 'JetBrains Mono', Menlo, monospace" font-weight="700" font-size="30" fill="#111">NOC</text>
-  <text x="180" y="72" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-weight="800" font-size="44" fill="#fffbea">Shift handover</text>
-  <text x="182" y="104" font-family="Consolas, Menlo, monospace" font-size="15" fill="#c7d2f5">480 cells · 48 h · streamed · checked</text>
+  <text x="182" y="46" font-family="Consolas, Menlo, monospace" font-size="12" letter-spacing="1" fill="#ffd23f">DIGIPLUS IT · CAMPUS ASSESSMENT · 3 HOURS</text>
+  <text x="180" y="86" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-weight="800" font-size="38" fill="#fffbea">Night shift handover</text>
+  <text x="182" y="112" font-family="Consolas, Menlo, monospace" font-size="14" fill="#c7d2f5">480 cells · 48 h · streamed · checked</text>
 </svg>
