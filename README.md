@@ -36,7 +36,8 @@ Other commands:
 ```
 python -m noc.pipeline --workers 1       # single worker
 python -m noc.bench                      # rows/sec with 1 and 4 workers (median of 5)
-python -m unittest discover -s tests -t . # rule tests
+python -m unittest discover -s tests -t . # 29 tests: rules, end-to-end, API contract, bad input
+python -m noc.audit                      # checks the output against the brief (run the pipeline first)
 python tests/oracle.py data              # naive in-memory re-implementation, cross-checks A1-A4
 ```
 
@@ -99,6 +100,25 @@ reader (main process)                         N worker processes
 - **Traffic across gaps.** After missing rows, the delta is taken from the previous reading the cell actually sent.
 - **Decommissioned cells.** Rows at or after `decommissioned_at` would be dropped (there are none). Their silence is shown in the map as decommissioned, never as an outage or as sleeping.
 
+`python -m noc.audit` checks these readings against the data. None of the
+alternatives would change A3 on this dataset:
+
+- 0 down–missing–down patterns;
+- 0 same-site incidents that only touch end to start;
+- 0 incidents that run past the end of a window.
+
+8 single down intervals are correctly ignored by R5.
+
+### Bad input
+
+Each row is validated before R1 runs, so a broken row can never beat a good
+row in a duplicate contest. Lines with the wrong field count, non-numeric
+values, `avail_sec` outside 0–300 or an unparseable timestamp are counted as
+`malformed` and skipped. Rows dated outside the feed are counted and skipped,
+and they do not move the watermark. One future-dated row would otherwise make
+every later row "too late". If a worker process dies, the run stops with an
+error instead of hanging. The real feed has 0 malformed and 0 out-of-range rows.
+
 ### Sleeping cells: the method
 
 A day-2 interval is *asleep* for a cell when all of these hold:
@@ -129,14 +149,15 @@ Process start-up (~0.3 s, fixed) is not included.
 
 | Workers | Median rows/s | Range over 5 runs |
 |---:|---:|---|
-| 1 | 193,212 | 148k – 258k |
-| 4 | 356,630 | 247k – 405k |
+| 1 | 118,786 | 78k – 183k |
+| 4 | 258,924 | 244k – 269k |
 
-Measured on a 12-thread Intel laptop (Windows 11, Python 3.13) with a browser
-and the console server open, so runs vary. On a quiet machine single runs
-reached about 260k (1 worker) and 650k–730k (4 workers) rows/s. Scaling is less
-than 4×: the single reader process does the file I/O, routing and pickling, and
-that becomes the limit.
+That is about 2.2× faster with 4 workers. Measured on a 12-thread Intel laptop
+(Windows 11, Python 3.13) with a browser and the console server open, so the
+single-worker runs especially vary. These numbers include full validation of
+every row; before that was added, single runs reached about 260k (1 worker) and
+650k (4 workers). Scaling is less than 4×: the single reader process does the
+file I/O, routing and pickling, and that becomes the limit.
 
 ## Change request
 
@@ -190,7 +211,8 @@ noc/detect.py      incidents (R5/R6), sleeping cells, report
 noc/serve.py       JSON API + static files
 noc/bench.py       1 vs 4 worker benchmark
 web/               console (HTML/CSS/JS, no build step)
-tests/             unit tests per rule + naive oracle
+noc/audit.py       invariant checks against the brief + rule-interpretation sensitivities
+tests/             rule unit tests, end-to-end, API contract, bad-input tests, naive oracle
 docs/BRIEF.md      the brief, rules and data dictionary for reference
 docs/PLAN.md       the build plan
 ```
